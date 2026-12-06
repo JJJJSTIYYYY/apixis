@@ -1,0 +1,233 @@
+{
+  "date": "2026-12-06",
+  "baseline_commit": "fc252fcb49a5a8de83b83049b6206a0d90ffd119",
+  "after": "uncommitted graph implementation; source SHA256 in each run",
+  "order": [
+    "before",
+    "after",
+    "after",
+    "before"
+  ],
+  "runs": [
+    {
+      "source": "before",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "source_sha256": "f3206067c27f180aae6e4c68592718ab2dd0522892a8cbcded4675ffb53fefae",
+        "driver_sha256": "4d0e199ca9b72fc047c841eb65e2062e1c046ead81fc4e370d111a5e7e37f7fb",
+        "workload": {
+          "state": "dict",
+          "invocations": 160,
+          "steps": 8,
+          "repeats": 5,
+          "fields": 0
+        },
+        "warmup_rounds": 1,
+        "results": [
+          {
+            "state": "dict",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              752.0812498114537,
+              754.1697937995195,
+              747.7127626771107,
+              752.6541689003352,
+              751.4737000747118
+            ],
+            "median_us_per_invocation": 752.0812498114537
+          },
+          {
+            "state": "dict",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              784.4434876460582,
+              786.0406247345963,
+              774.1838562651537,
+              774.0729186480166,
+              768.7632813031087
+            ],
+            "median_us_per_invocation": 774.1838562651537
+          }
+        ]
+      }
+    },
+    {
+      "source": "after",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "source_sha256": "587e8d91061016ac5c7af546a2fdd2a500b61cb20af8afc1cff5d12c04b9caf0",
+        "driver_sha256": "4d0e199ca9b72fc047c841eb65e2062e1c046ead81fc4e370d111a5e7e37f7fb",
+        "workload": {
+          "state": "both",
+          "invocations": 160,
+          "steps": 8,
+          "repeats": 5,
+          "fields": 0
+        },
+        "warmup_rounds": 1,
+        "results": [
+          {
+            "state": "dict",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              782.2252624464454,
+              753.4489624958951,
+              743.8083313900279,
+              749.7651000448968,
+              748.8723938877229
+            ],
+            "median_us_per_invocation": 749.7651000448968
+          },
+          {
+            "state": "dict",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              765.7945312530501,
+              768.0898437683936,
+              767.4546872294741,
+              769.9789061007323,
+              776.551562739769
+            ],
+            "median_us_per_invocation": 768.0898437683936
+          },
+          {
+            "state": "dataclass",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              772.2117185039679,
+              770.6315125687979,
+              769.8117187828757,
+              773.6127627140377,
+              770.0601559918141
+            ],
+            "median_us_per_invocation": 770.6315125687979
+          },
+          {
+            "state": "dataclass",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              830.0989564304473,
+              838.698174993624,
+              829.7374999528984,
+              830.5114562972449,
+              829.1786434710957
+            ],
+            "median_us_per_invocation": 830.0989564304473
+          }
+        ]
+      }
+    },
+    {
+      "source": "after",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "source_sha256": "587e8d91061016ac5c7af546a2fdd2a500b61cb20af8afc1cff5d12c04b9caf0",
+        "driver_sha256": "4d0e199ca9b72fc047c841eb65e2062e1c046ead81fc4e370d111a5e7e37f7fb",
+        "workload": {
+          "state": "both",
+          "invocations": 160,
+          "steps": 8,
+          "repeats": 5,
+          "fields": 0
+        },
+        "warmup_rounds": 1,
+        "results": [
+          {
+            "state": "dict",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              748.7179685995216,
+              746.8502561096102,
+              750.8161499572452,
+              761.9682310178177,
+              749.6807313145837
+            ],
+            "median_us_per_invocation": 749.6807313145837
+          },
+          {
+            "state": "dict",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              763.1119813595433,
+              763.8966188096674,
+              761.3700498040998,
+              764.0648436790798,
+              806.7674436460948
+            ],
+            "median_us_per_invocation": 763.8966188096674
+          },
+          {
+            "state": "dataclass",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              768.021612384473,
+              770.1776001340477,
+              770.2325561695034,
+              768.5242188017583,
+              770.7934873906197
+            ],
+            "median_us_per_invocation": 770.1776001340477
+          },
+          {
+            "state": "dataclass",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              825.2460935182171,
+              826.0552065621596,
+              845.7111998723121,
+              829.944275028538,
+              826.1713497631717
+            ],
+            "median_us_per_invocation": 826.1713497631717
+          }
+        ]
+      }
+    },
+    {
+      "source": "before",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "source_sha256": "f3206067c27f180aae6e4c68592718ab2dd0522892a8cbcded4675ffb53fefae",
+        "driver_sha256": "4d0e199ca9b72fc047c841eb65e2062e1c046ead81fc4e370d111a5e7e37f7fb",
+        "workload": {
+          "state": "dict",
+          "invocations": 160,
+          "steps": 8,
+          "repeats": 5,
+          "fields": 0
+        },
+        "warmup_rounds": 1,
+        "results": [
+          {
+            "state": "dict",
+            "snapshots": false,
+            "samples_us_per_invocation": [
+              745.5632810888346,
+              743.5604187776335,
+              796.4403626829153,
+              757.2044250991894,
+              751.2932250392623
+            ],
+            "median_us_per_invocation": 751.2932250392623
+          },
+          {
+            "state": "dict",
+            "snapshots": true,
+            "samples_us_per_invocation": [
+              775.6221373711014,
+              771.4130188105628,
+              772.2367190581281,
+              771.2080685450928,
+              772.7119809715077
+            ],
+            "median_us_per_invocation": 772.2367190581281
+          }
+        ]
+      }
+    }
+  ]
+}

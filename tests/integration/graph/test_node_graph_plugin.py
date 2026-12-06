@@ -12,7 +12,7 @@ from apixis.core.graph.base import GLOBALNS
 from apixis.core.graph.utils.namespace import get_graph_interrupted_name
 
 
-GLOBAL_DISPATCH = get_graph_dispatch_name()
+GLOBAL_DISPATCH = get_graph_dispatch_name("<global>")
 
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")

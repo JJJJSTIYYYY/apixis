@@ -83,12 +83,12 @@ async def test_snapshot_limit_keeps_recent_checkpoints_and_restores_independentl
     history = context.get_all_snapshots()
     assert context.max_snapshots == expected_limit
     assert [snapshot["state"]["count"] for snapshot in history] == list(range(20 - expected_limit, 20))
-    restored = graph.restore_context(context)
+    restored = graph.restore_context(context.get_snapshot())
     assert restored.max_snapshots == expected_limit
     restored.context_snapshot[-1]["state"]["count"] = -1
     assert context.context_snapshot[-1]["state"]["count"] == 19
     assert await graph.invoke(graph_context=restored) == {"count": 20}
-    assert len(restored.context_snapshot) == expected_limit
+    assert len(restored.context_snapshot) == min(2, expected_limit)
 
 
 async def test_configured_snapshot_default_is_used_by_compilation(monkeypatch):
@@ -114,8 +114,8 @@ async def test_manual_snapshots_and_restored_history_are_bounded():
         context.take_a_snapshot()
         history.append(context.get_snapshot())
     assert [item["state"]["count"] for item in context.context_snapshot] == [3, 4]
-    restored = graph.restore_context(history)
-    assert [item["state"]["count"] for item in restored.context_snapshot] == [3, 4]
+    restored = graph.restore_context(history[-1])
+    assert [item["state"]["count"] for item in restored.context_snapshot] == [4]
     restored.context_snapshot[0]["state"]["count"] = 0
     assert history[3]["state"]["count"] == 3
     context.abort()

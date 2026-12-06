@@ -208,7 +208,7 @@ async def test_failed_batch_recovers_from_graph_context_snapshot():
     assert failed.get_snapshot()["target_node_name"] == ["a", "b"]
 
     fail_with_conflict = False
-    recovered = graph.restore_context(failed.context_snapshot)
+    recovered = graph.restore_context(failed.get_snapshot())
     result = await graph.invoke(graph_context=recovered)
 
     assert result == {"ready": True, "shared": "a", "a": True, "b": True}

@@ -143,7 +143,7 @@ async def test_aborted_snapshot_recovers_while_stale_node_is_still_running():
     assert context.status == "aborted"
     assert context.target_node_name == "recoverable"
 
-    recovered = graph.restore_context(context.context_snapshot)
+    recovered = graph.restore_context(context.get_snapshot())
     result = await graph.invoke(graph_context=recovered)
 
     assert result == {
@@ -187,7 +187,7 @@ async def test_failed_snapshot_recovers_at_failed_node():
     assert context.target_node_name == "flaky"
     assert context.state == {"history": ["initial"]}
 
-    recovered = graph.restore_context(context.context_snapshot)
+    recovered = graph.restore_context(context.get_snapshot())
     result = await graph.invoke(graph_context=recovered)
 
     assert result == {"history": ["initial", "recovered"]}
@@ -219,7 +219,7 @@ async def test_replacement_rejects_old_context_and_snapshot_while_stale_node_fin
     await old_graph.abort(old_context)
     assert await asyncio.wait_for(old_invocation, timeout=1) == {"history": ["initial"]}
 
-    recovered = old_graph.restore_context(old_context.context_snapshot)
+    recovered = old_graph.restore_context(old_context.get_snapshot())
 
     def replacement_node(state):
         return {"history": ["replacement"]}
@@ -230,7 +230,7 @@ async def test_replacement_rejects_old_context_and_snapshot_while_stale_node_fin
         .compile_graph(entry_point="shared", using_namespace="replace-run", exist_ok=True)
     )
     with pytest.raises(ValueError, match="different graph"):
-        replacement.restore_context(old_context.context_snapshot)
+        replacement.restore_context(old_context.get_snapshot())
     with pytest.raises(InvalidContextError, match="different graph"):
         await replacement.invoke(graph_context=recovered)
     assert recovered.status == "pending"

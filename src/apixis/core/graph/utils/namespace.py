@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from apixis.core.graph.base import GRAPH_DISPATCH, GLOBALNS, GRAPH_INTERRUPTED, _namespace_graphs, namespace_set
+from apixis.core.graph.base import GRAPH_DISPATCH, GRAPH_INTERRUPTED, _namespace_graphs, namespace_set
 
 if TYPE_CHECKING:
     from apixis.core.graph.node_graph import NodeGraph
@@ -26,45 +26,51 @@ def get_graph_namespace(graph_id: str) -> str:
     raise RuntimeError("The context's graph is no longer registered.")
 
 
-def acquire_namespace(
-    graph: NodeGraph,
-    *,
-    replace_existed: bool = False,
-) -> NodeGraph:
-    """Claim a namespace, forcefully retiring its previous graph if requested.
+def get_namespace_owner(namespace: str) -> NodeGraph | None:
+    """Return the graph currently registered under this namespace, if any."""
+    return _namespace_graphs.get(namespace)
 
-    Replacement completes synchronously. Listener registration remains the
-    caller's responsibility; later failures do not restore the retired graph.
+
+def acquire_namespace(graph: NodeGraph) -> NodeGraph:
+    """Register a graph without changing any graph's lifecycle.
+
+    A different owner must be retired by the caller before acquisition. The
+    registry checks ownership again so cleanup cannot overwrite a replacement.
     """
     validate_namespace(graph.namespace)
     owner = _namespace_graphs.get(graph.namespace)
     if owner is not None and owner is not graph:
-        if not replace_existed:
-            raise ValueError(f"Graph namespace `{graph.namespace}` is already in use.")
-        release_namespace(owner)
+        raise ValueError(f"Graph namespace `{graph.namespace}` is already in use.")
     _namespace_graphs[graph.namespace] = graph
     return graph
 
 
-def release_namespace(
-    graph: NodeGraph,
-    *,
-    decompose_immediately: bool = True,
-) -> None:
-    """Optionally retire the graph, then release only its own registration.
+def release_namespace(graph: NodeGraph) -> None:
+    """Remove only this graph's registration without decomposing the graph.
 
-    Repeated cleanup and cleanup of a replaced graph are harmless. Decomposition
-    calls back with decompose_immediately=False to avoid recursive teardown.
+    Repeated cleanup and cleanup of a replaced graph leave other owners intact.
+    The graph itself owns context termination and handler unregistration.
     """
-    if decompose_immediately:
-        graph.decompose(force=True)
     namespace = graph.namespace
     if _namespace_graphs.get(namespace) is graph:
         _namespace_graphs.pop(namespace)
 
 
+def _explicit_namespace(namespace_or_graph: str | NodeGraph) -> str:
+    """Resolve an explicit graph or namespace; no implicit global default."""
+    if namespace_or_graph is None:
+        raise TypeError("Pass a graph or an explicit namespace.")
+    namespace = (
+        namespace_or_graph if isinstance(namespace_or_graph, str)
+        else namespace_or_graph.namespace
+    )
+    if not namespace:
+        raise ValueError("Graph namespace must not be empty.")
+    return namespace
+
+
 def get_graph_dispatch_name(
-    namespace_or_graph: str | NodeGraph | None = None,
+    namespace_or_graph: str | NodeGraph,
     missing_ok: bool = True,
 ) -> str:
     """Return the event and handler name for graph dispatch.
@@ -73,17 +79,14 @@ def get_graph_dispatch_name(
     in ``between_handlers``. No node name is needed.
 
     Args:
-        namespace_or_graph: Graph namespace or graph instance. ``None`` and an empty string select
-            ``<global>``. ``*`` produces a subscription pattern matching
+        namespace_or_graph: Required graph instance or non-empty namespace.
+            Pass "<global>" explicitly to select the global namespace. ``*`` produces a subscription pattern matching
             every graph, including the global graph. A wildcard pattern
             cannot identify a single handler for ``between_handlers``.
         missing_ok: If ``False``, require a concrete namespace to be owned by
             a compiled graph. The wildcard namespace ``*`` is always accepted.
     """
-    if namespace_or_graph and not isinstance(namespace_or_graph, str):
-        namespace = namespace_or_graph.namespace or GLOBALNS
-    else:
-        namespace = namespace_or_graph or GLOBALNS
+    namespace = _explicit_namespace(namespace_or_graph)
 
     if not missing_ok and namespace != "*" and namespace not in namespace_set:
         raise KeyError(f"Namespace `{namespace}` not found in current namespace set.")
@@ -92,7 +95,7 @@ def get_graph_dispatch_name(
 
 
 def get_graph_interrupted_name(
-    namespace_or_graph: str | NodeGraph | None = None,
+    namespace_or_graph: str | NodeGraph,
     missing_ok: bool = True,
 ) -> str:
     """Return the interruption event name and default user hook name.
@@ -103,17 +106,14 @@ def get_graph_interrupted_name(
     hook name must be used directly for handler lookup and boundaries.
 
     Args:
-        namespace_or_graph: Graph namespace or graph instance. ``None`` and an empty string select
-            ``<global>``. ``*`` produces a subscription pattern matching
+        namespace_or_graph: Required graph instance or non-empty namespace.
+            Pass "<global>" explicitly to select the global namespace. ``*`` produces a subscription pattern matching
             every graph, including the global graph. A wildcard pattern
             cannot identify a single handler for ``between_handlers``.
         missing_ok: If ``False``, require a concrete namespace to be owned by
             a compiled graph. The wildcard namespace ``*`` is always accepted.
     """
-    if namespace_or_graph and not isinstance(namespace_or_graph, str):
-        namespace = namespace_or_graph.namespace or GLOBALNS
-    else:
-        namespace = namespace_or_graph or GLOBALNS
+    namespace = _explicit_namespace(namespace_or_graph)
 
     if not missing_ok and namespace != "*" and namespace not in namespace_set:
         raise KeyError(f"Namespace `{namespace}` not found in current namespace set.")

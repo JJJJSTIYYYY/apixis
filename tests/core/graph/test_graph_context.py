@@ -183,19 +183,19 @@ async def test_restore_context_deep_copies_every_field_including_keep_ref(graph)
 @pytest.mark.parametrize("snapshot", [None])
 def test_restore_context_rejects_missing_snapshot(graph, snapshot):
     """Failures before the first checkpoint cannot be recovered."""
-    with pytest.raises(RuntimeError, match="without a snapshot"):
+    with pytest.raises(TypeError, match="snapshot must be a dict"):
         graph.restore_context(snapshot)
 
 
 def test_restore_context_rejects_invalid_container(graph):
     """The public restoration API validates its container contract."""
-    with pytest.raises(RuntimeError, match="without a snapshot"):
+    with pytest.raises(TypeError, match="snapshot must be a dict"):
         graph.restore_context(())
 
 
 def test_restore_context_rejects_empty_history(graph):
     """An empty history contains no recoverable checkpoint."""
-    with pytest.raises(RuntimeError, match="without a snapshot"):
+    with pytest.raises(TypeError, match="snapshot must be a dict"):
         graph.restore_context([])
 
 
@@ -248,8 +248,8 @@ def test_restore_context_rejects_negative_steps(graph):
 
 
 @pytest.mark.asyncio
-async def test_snapshot_history_restores_latest_version_by_default(graph):
-    """Each checkpoint is retained and default recovery selects the latest."""
+async def test_restore_explicit_latest_snapshot_starts_new_history(graph):
+    """The selected checkpoint becomes the sole initial recovery record."""
     context = graph.create_context({})
     _bind(graph, context, "run-1", {"history": ["first"]})
     context.target_node_name = "first-node"
@@ -261,20 +261,20 @@ async def test_snapshot_history_restores_latest_version_by_default(graph):
     context.steps = 2
     context.take_a_snapshot()
 
-    recovered = graph.restore_context(context.context_snapshot)
+    recovered = graph.restore_context(context.get_snapshot())
 
     assert len(context.context_snapshot) == 2
     assert recovered.state == {"history": ["second"]}
     assert recovered.target_node_name == "second-node"
     assert recovered.steps == 2
-    assert len(recovered.context_snapshot) == 2
+    assert len(recovered.context_snapshot) == 1
     assert recovered.context_snapshot is not context.context_snapshot
     assert recovered.context_snapshot[-1] is not context.context_snapshot[-1]
 
 
 @pytest.mark.asyncio
-async def test_snapshot_history_restores_selected_version_as_new_branch(graph):
-    """Restoring an older checkpoint drops later versions from the new branch."""
+async def test_restore_selected_snapshot_starts_independent_branch(graph):
+    """Restoring one selected checkpoint does not inherit preceding history."""
     context = graph.create_context({})
     _bind(graph, context, "run-1", {"value": 1})
 
@@ -284,52 +284,35 @@ async def test_snapshot_history_restores_selected_version_as_new_branch(graph):
         context.steps = version
         context.take_a_snapshot()
 
-    recovered = graph.restore_context(context.context_snapshot, version=1)
+    recovered = graph.restore_context(context.get_snapshot(1))
     recovered_with_negative_version = graph.restore_context(
-        context.context_snapshot,
-        version=-2,
+        context.get_snapshot(-2),
     )
 
     assert recovered.state == {"value": 1}
     assert recovered.target_node_name == "node-1"
     assert recovered.steps == 1
-    assert len(recovered.context_snapshot) == 2
+    assert len(recovered.context_snapshot) == 1
     assert recovered.get_snapshot() == context.context_snapshot[1]
-    assert recovered.get_snapshot(0) == context.context_snapshot[0]
+    assert recovered.get_snapshot(0) == context.context_snapshot[1]
     assert recovered_with_negative_version.state == recovered.state
     assert recovered_with_negative_version.context_snapshot == (
         recovered.context_snapshot
     )
 
 
-@pytest.mark.parametrize("version", [3, -4])
-def test_restore_context_rejects_missing_version(graph, version):
-    """Versions outside the stored history fail explicitly."""
-    snapshot: GraphContextSnapshot = {
-        "timestamp": 1.0,
-        "state": {},
-        "target_node_name": "node",
-        "steps": 0,
-        "graph_id": graph.graph_id,
-    }
-
-    with pytest.raises(IndexError, match="list index out of range"):
-        graph.restore_context([snapshot, snapshot, snapshot], version=version)
+@pytest.mark.parametrize("source_kind", ["context", "history"])
+@pytest.mark.asyncio
+async def test_restore_context_rejects_context_and_history_inputs(graph, source_kind):
+    context = graph.create_context({})
+    source = context if source_kind == "context" else context.context_snapshot
+    with pytest.raises(TypeError, match="snapshot must be a dict"):
+        graph.restore_context(source)
 
 
-@pytest.mark.parametrize("version", [1.5, "1"])
-def test_restore_context_validates_version_type(graph, version):
-    """History versions require integer indices."""
-    snapshot: GraphContextSnapshot = {
-        "timestamp": 1.0,
-        "state": {},
-        "target_node_name": "node",
-        "steps": 0,
-        "graph_id": graph.graph_id,
-    }
-
-    with pytest.raises(TypeError, match="snapshot version must be an int"):
-        graph.restore_context([snapshot], version=version)
+def test_restore_context_has_no_version_parameter(graph):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'version'"):
+        graph.restore_context({}, version=0)
 
 
 def test_invalid_status_transition_is_rejected(graph):
@@ -410,7 +393,7 @@ async def test_failed_context_restores_into_a_new_pending_context(graph):
 
     with pytest.raises(RuntimeError, match="failed"):
         await completion
-    recovered = graph.restore_context(context.context_snapshot)
+    recovered = graph.restore_context(context.get_snapshot())
 
     assert context.status == "failed"
     assert recovered.status == "pending"

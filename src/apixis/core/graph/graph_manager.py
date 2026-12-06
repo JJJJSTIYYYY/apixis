@@ -1,5 +1,7 @@
 """Graph construction utilities."""
 
+from types import EllipsisType
+
 from apixis.core.graph.base import (
     _END,
     NodeFunction,
@@ -19,17 +21,18 @@ class GraphManager:
     def __init__(
         self,
         state_schema: type | None = None,
-    ):
+    ) -> None:
         """Create an empty graph definition.
 
         Args:
             state_schema:
-                Optional annotated state schema used as the default for each
-                invocation's :class:`GraphContext`. Omitting it preserves
-                normal dictionary overwrite behaviour.
+                Optional annotated class declaring AutoMerge and KeepRef policies.
+                It does not convert input state, construct instances, or validate
+                field values. Runtime state must be a dictionary. Omitting the
+                schema disables both policies.
         """
         self._state_schema = state_schema
-        self._nodes: dict[str, BaseNode] = {}
+        self._nodes: dict[str, _NodeBinding] = {}
 
     def has_node(self, node_name: str) -> bool:
         """Returns whether this graph manager has a node named `node_name`."""
@@ -40,15 +43,16 @@ class GraphManager:
         node_func: NodeFunction | BaseNode,
         node_name: str | None = None,
         *,
-        timeout: float | None = None,
-    ):
+        timeout: float | None | EllipsisType = ...,
+    ) -> "GraphManager":
         """Register a user-defined state-processing node.
 
         Args:
             node_func: Synchronous or asynchronous node callable.
             node_name: Unique node name, defaulting to the callable's name.
-            timeout: Maximum node execution time in seconds. ``None`` and
-                values less than or equal to zero wait indefinitely.
+            timeout: Maximum execution time in seconds. Omit to inherit the
+                node's timeout. Explicit None or a non-positive value disables
+                the timeout for this graph registration.
 
         Returns:
             This manager, allowing fluent graph construction.
@@ -68,7 +72,7 @@ class GraphManager:
         self._nodes[name] = _NodeBinding.capture(node, name, timeout)
         return self
 
-    def add_nodes(self, node_list: list[NodeFunction | BaseNode]):
+    def add_nodes(self, node_list: list[NodeFunction | BaseNode]) -> "GraphManager":
         """Register several nodes using each callable's name.
 
         Args:
@@ -104,8 +108,8 @@ class GraphManager:
                 unique within the process. Pass ``GLOBALNS`` to explicitly
                 select the global namespace. Glob characters are forbidden.
             no_snapshot: Disable automatic pre-node snapshots when ``True``.
-                Without a saved checkpoint, abort returns the committed live
-                state and the context cannot be restored from its history.
+                Without a saved checkpoint, an aborted invoke returns the
+                committed live state and the context has no restorable history.
             exist_ok: If ``False``, compiling into an occupied namespace
                 raises ``ValueError``. If ``True``, the existing graph is
                 retired before the new dispatch listener is registered.

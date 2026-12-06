@@ -52,7 +52,7 @@ async def test_schema_is_resolved_once_and_frozen_for_created_and_restored_conte
             "start",
             "node",
         ]
-        recovered = graph.restore_context(context.get_all_snapshots())
+        recovered = graph.restore_context(context.get_snapshot())
         assert (await graph.invoke(graph_context=recovered))["history"] == [
             "start",
             "node",
@@ -204,26 +204,26 @@ async def test_recovery_history_stays_independent_under_keep_ref_mutation():
     await graph.invoke(graph_context=original)
     source = original.get_all_snapshots()
     saved = copy.deepcopy(source)
-    restored = graph.restore_context(source)
+    restored = graph.restore_context(source[-1])
     result = await graph.invoke(graph_context=restored)
     result["resource"]["items"].append("caller")
     assert source == saved
     assert restored.get_snapshot(0) == saved[0]
     assert restored.get_snapshot(1)["state"] == saved[0]["state"]
-    branch = graph.restore_context(restored.get_all_snapshots(), version=0)
+    branch = graph.restore_context(restored.get_snapshot(0))
     assert len(branch.get_all_snapshots()) == 1
     assert (await graph.invoke(graph_context=branch))["resource"]["items"] == ["node"]
     assert restored.get_snapshot(0) == saved[0]
 
 
-async def test_restore_rejects_mixed_graph_history_and_legacy_namespace_checkpoint():
+async def test_restore_rejects_foreign_and_legacy_namespace_checkpoints():
     graph = build(State)
     context = graph.create_context({"history": []})
     await graph.invoke(graph_context=context)
     snapshot = context.get_snapshot()
     foreign = dict(snapshot, graph_id="foreign")
     with pytest.raises(ValueError, match="different graph"):
-        graph.restore_context([foreign, snapshot])
+        graph.restore_context(foreign)
     legacy = dict(snapshot, namespace=graph.namespace)
     del legacy["graph_id"]
     with pytest.raises(ValueError, match="graph_id"):

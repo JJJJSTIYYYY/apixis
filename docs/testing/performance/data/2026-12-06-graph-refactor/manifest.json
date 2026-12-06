@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-06",
+  "base_commit": "fc252fcb49a5a8de83b83049b6206a0d90ffd119",
+  "before_graph_source_sha256": "587e8d91061016ac5c7af546a2fdd2a500b61cb20af8afc1cff5d12c04b9caf0",
+  "after_graph_source_sha256": "b4023416a2e9cc1b1c1b0c26956a1222c8845fc62554b817981af8bba189d41a",
+  "validation": {
+    "asyncio_debug_suite": 1690,
+    "eager_graph_suite_with_asyncio_debug": 674,
+    "ruff": "passed",
+    "diff_check": "passed",
+    "documentation_links_and_anchors": "passed",
+    "sdist_and_wheel_build": "passed",
+    "wheel_runtime_smoke": "passed"
+  },
+  "files": {
+    "before-graph.tar.gz": {
+      "bytes": 24811,
+      "sha256": "cf037de82fded0c8e6fda4e30802e8d91d7039fb18efd33c44ce091de53c5116"
+    },
+    "benchmark_node_dispatch.py": {
+      "bytes": 4000,
+      "sha256": "2455d4a6fb20e1d985cc257884f9b17a2977fa84a5ff193a69f61f0f672f6ff4"
+    },
+    "execution.json": {
+      "bytes": 9378,
+      "sha256": "06c252452fc5a13e9d14129ab88b890fb3cbade7be22b06ef16ba4c5e53df08c"
+    },
+    "node-dispatch.json": {
+      "bytes": 8585,
+      "sha256": "460cf70b77c7b4d4ac2c89f30a8ac45696cf2f7626f1150aaa53cbba4956085c"
+    }
+  },
+  "execution_driver": {
+    "path": "scripts/benchmark_graph_state.py",
+    "sha256": "4d0e199ca9b72fc047c841eb65e2062e1c046ead81fc4e370d111a5e7e37f7fb"
+  }
+}

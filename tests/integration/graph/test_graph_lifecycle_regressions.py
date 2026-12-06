@@ -62,7 +62,7 @@ async def test_pending_failure_is_terminal_without_requiring_a_future():
     graph.decompose(force=False)
 
 
-async def test_release_namespace_retires_only_running_contexts():
+async def test_decompose_retires_only_running_contexts():
     entered = asyncio.Event()
     leave = asyncio.Event()
 
@@ -77,7 +77,7 @@ async def test_release_namespace_retires_only_running_contexts():
     task = asyncio.create_task(graph.invoke(graph_context=running))
     try:
         await asyncio.wait_for(entered.wait(), 1)
-        release_namespace(graph)
+        graph.decompose()
         assert pending.status == "pending"
         assert running.status == "aborted"
         assert await asyncio.wait_for(task, 1) == {"value": "checkpoint"}
@@ -94,11 +94,11 @@ async def test_release_namespace_retires_only_running_contexts():
         await asyncio.wait_for(task, 1)
 
 
-async def test_release_without_decompose_can_reacquire_the_same_live_graph():
+async def test_registry_release_can_reacquire_the_same_live_graph():
     graph = NodeGraph({}, None, using_namespace="reacquire")
     pending = graph.create_context({"value": 1})
     handler = get_handler(graph.dispatch_name)
-    release_namespace(graph, decompose_immediately=False)
+    release_namespace(graph)
     assert graph.namespace not in namespace_set
     assert pending.status == "pending"
     assert get_handler(graph.dispatch_name) is handler
@@ -107,6 +107,8 @@ async def test_release_without_decompose_can_reacquire_the_same_live_graph():
     assert await graph.invoke(graph_context=pending) == {"value": 1}
     release_namespace(graph)
     release_namespace(graph)
+    assert get_handler(graph.dispatch_name) is handler
+    graph.decompose()
     assert get_handler(graph.dispatch_name) is None
 
 
@@ -146,7 +148,7 @@ async def test_post_error_after_abort_preserves_the_original_exception(monkeypat
 
 
 @pytest.mark.parametrize("version", [0, 1, -1, -2])
-async def test_restore_context_input_selects_and_isolates_its_history(version):
+async def test_restore_explicit_snapshot_isolates_selected_version(version):
     def increment(state):
         return {"value": state["value"] + 1}
 
@@ -157,11 +159,11 @@ async def test_restore_context_input_selects_and_isolates_its_history(version):
     )
     context = graph.create_context({"value": 0})
     assert await graph.invoke(graph_context=context) == {"value": 2}
-    restored = graph.restore_context(context, version=version)
+    restored = graph.restore_context(context.get_snapshot(version))
     expected = context.get_snapshot(version)
     assert restored.state == expected["state"]
     assert restored.target_node_name == expected["target_node_name"]
-    assert restored.get_all_snapshots() == context.get_all_snapshots()[:version] + [expected]
+    assert restored.get_all_snapshots() == [expected]
     restored.state["value"] = 100
     assert context.get_snapshot(version) == expected
     assert restored.get_snapshot() == expected
@@ -170,20 +172,20 @@ async def test_restore_context_input_selects_and_isolates_its_history(version):
     }
 
 
-async def test_restore_foreign_context_checks_ownership_before_reading_history():
+async def test_restore_foreign_snapshot_checks_ownership_before_copying():
     class CannotCopy:
         def __deepcopy__(self, memo):
             raise AssertionError("Foreign state must not be copied")
 
     old = NodeGraph({}, None, using_namespace="restore")
     context = old.create_context({})
-    context.context_snapshot.append({"state": CannotCopy()})
+    context.context_snapshot.append({"timestamp": 1.0, "state": CannotCopy(), "target_node_name": "__end__", "steps": 0, "graph_id": old.graph_id})
     replacement = NodeGraph({}, None, using_namespace="restore", exist_ok=True)
     with pytest.raises(ValueError, match="different graph"):
-        replacement.restore_context(context)
+        replacement.restore_context(context.context_snapshot[-1])
 
 
-async def test_restore_context_copies_only_the_selected_history():
+async def test_restore_context_copies_only_the_explicit_snapshot():
     class CannotCopy:
         def __deepcopy__(self, memo):
             raise AssertionError("Discarded versions must not be copied")
@@ -191,8 +193,8 @@ async def test_restore_context_copies_only_the_selected_history():
     graph = NodeGraph({"node": Node(lambda state: {})}, "node")
     context = graph.create_context({"value": 1})
     await graph.invoke(graph_context=context)
-    context.context_snapshot.append({"state": CannotCopy()})
-    restored = graph.restore_context(context, version=0)
+    context.context_snapshot.append({"timestamp": 1.0, "state": CannotCopy(), "target_node_name": "__end__", "steps": 0, "graph_id": graph.graph_id})
+    restored = graph.restore_context(context.get_snapshot(0))
     assert await graph.invoke(graph_context=restored) == {"value": 1}
 
 

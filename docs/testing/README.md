@@ -48,6 +48,8 @@ pytest-asyncio 使用自身配置创建事件循环。通过 `--asyncio-debug` �
 
 - [生命周期、取消和历史问题复现](./reproduction.md)：当前回归入口、eager 调度、基线源码选择及归档探针。
 - [Graph 性能测试](./graph-performance.md)：十三组负载、三档背压、筛选参数及生成报告的字段。
+- [Dataclass 状态验证与性能测量（历史）](./dataclass-state.md)：已移除实验支持的历史验证与原始测量，不适用于当前工作区。
+- [Graph 设计简化与性能验证（历史）](./performance/2026-12-06-graph-refactor.md)：当时命令批次、节点执行与 namespace 清理重构的验证及前后测量。
 - [跨版本性能对比与历史结果](./performance/README.md)：当前比较工具、归档快照与原始测量。
 
 ## 既有结果汇总

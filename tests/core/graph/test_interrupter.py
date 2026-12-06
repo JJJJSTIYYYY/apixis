@@ -133,7 +133,7 @@ async def test_interrupted_hook_rejects_non_block_event_context():
     async def invalid_context_hook(block: Block) -> None:
         received.append(block)
 
-    decorated = interrupted_hook()(invalid_context_hook)
+    decorated = interrupted_hook(GLOBALNS)(invalid_context_hook)
     assert decorated is invalid_context_hook
 
     try:
@@ -210,7 +210,7 @@ async def test_graph_pauses_and_resumes_at_multiple_breakpoints(namespace):
         graph.add_interrupted_hook(capture_review_block)
 
 
-@pytest.mark.parametrize("namespace", [None, "", GLOBALNS])
+@pytest.mark.parametrize("namespace", [GLOBALNS])
 async def test_public_global_hook_resumes_default_graph(namespace):
     """A standalone global hook resumes an explicitly global graph."""
 

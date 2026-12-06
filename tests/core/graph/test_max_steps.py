@@ -133,7 +133,7 @@ async def test_restored_context_uses_only_its_remaining_steps(mode):
     )
     original = graph.create_context({"count": 0})
     await run_graph(graph, original, "invoke")
-    restored = graph.restore_context(original)
+    restored = graph.restore_context(original.get_snapshot())
     assert restored.steps == 1
     calls.clear()
 

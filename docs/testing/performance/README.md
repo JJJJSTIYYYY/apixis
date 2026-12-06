@@ -43,6 +43,7 @@ git archive 4253f73 src | tar -x -C "$apixis_before_root"
 
 | 报告 | 比较范围 | 适用边界 |
 | --- | --- | --- |
+| [2026-12-06 Graph 设计简化](./2026-12-06-graph-refactor.md) | 当时 dataclass 初次支持与重构后的源码 | dataclass 状态支持现已移除；源码、驱动指纹及 before Graph 归档见数据目录 |
 | [2026-11-20 共享 core 性能核对](./2026-11-20-single-core-recheck.md) | `f8e885d` 与查询入口优化前的冻结重建快照，另补测 `5049c7d` | after 以 metadata 的源码指纹为准 |
 | [2026-11-20 显式生命周期验证](./2026-11-20-runtime-lifecycle.md) | `a2a288a` 与当时显式生命周期快照 | 后续 waiter 注册/取消调整尚未计时 |
 | [2026-11-21 生命周期性能复测](./2026-11-21-lifecycle-recheck.md) | `f09f638` 与冻结 after，主对照 25 项及独立复测 | after 与 `a93d34e` 的源码指纹一致，不含 `_version.py` |

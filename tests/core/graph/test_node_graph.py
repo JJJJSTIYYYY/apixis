@@ -33,6 +33,7 @@ def _bound_context(
     """Build a fully bound context for lifecycle unit tests."""
     context = graph.create_context(state)
     graph._begin_invocation(None, context, noop_stream_writer())
+    graph._contexts.add(context)
     context.run_id = run_id
     context.steps = steps
     return context
@@ -43,7 +44,7 @@ def test_apply_command_rejects_non_dict_update():
     graph = NodeGraph({}, None)
 
     with pytest.raises(TypeError, match="Command.update must be a dict"):
-        graph.apply_command(Command(update=[]), "node", graph.create_context({}))
+        graph.apply_command(Command(update=[]), graph.create_context({}))
 
 
 @pytest.mark.parametrize("using_namespace", [None, ""])
@@ -91,15 +92,15 @@ def test_apply_command_rejects_non_string_goto():
     graph = NodeGraph({}, None)
 
     with pytest.raises(TypeError, match="Command.goto must be a string or None"):
-        graph.apply_command(Command(goto=1), "node", graph.create_context({}))
+        graph.apply_command(Command(goto=1), graph.create_context({}))
 
 
 def test_apply_command_rejects_plain_dict():
     """Only Command instances satisfy the direct runtime contract."""
     graph = NodeGraph({}, None)
 
-    with pytest.raises(TypeError, match="must return a Command"):
-        graph.apply_command({}, "node", graph.create_context({}))
+    with pytest.raises(TypeError, match="command must be a Command"):
+        graph.apply_command({}, graph.create_context({}))
 
 
 class AutoMergeState(TypedDict):
@@ -146,7 +147,6 @@ def test_apply_command_auto_increases_annotated_fields():
                 "replaced": [2],
             }
         ),
-        "node",
         context,
     )
 
@@ -155,7 +155,7 @@ def test_apply_command_auto_increases_annotated_fields():
         "total": 6,
         "replaced": [2],
     }
-    assert next_node == _END
+    assert next_node is None
 
 
 def test_apply_command_initializes_missing_auto_increase_field():
@@ -169,130 +169,82 @@ def test_apply_command_initializes_missing_auto_increase_field():
     context = graph.create_context({})
     graph.apply_command(
         Command(update={"values": [1]}),
-        "node",
         context,
     )
 
     assert context.state == {"values": [1]}
 
 
-def test_apply_command_applies_command_list_in_order():
-    """A command batch commits each update before applying the next one."""
-    graph = NodeGraph(
-        {},
-        None,
-        state_schema=AutoMergeState,
-    )
-    context = graph.create_context(
-        {
-            "values": [1],
-            "total": 0,
-            "replaced": [],
-        }
-    )
-
-    next_node = graph.apply_command(
-        [
-            Command(update={"values": [2], "total": 3}),
-            Command(
-                update={"values": [3], "total": 4},
-                goto="batch-target",
-            ),
-        ],
-        "node",
-        context,
-    )
-
-    assert context.state == {
-        "values": [1, 2, 3],
-        "total": 7,
-        "replaced": [],
-    }
-    assert next_node == "batch-target"
-
-
-def test_apply_command_collects_all_command_routes():
-    """Commands contribute next targets while terminal commands add no work."""
-    graph = NodeGraph({}, None)
-    context = graph.create_context({})
-
-    next_node = graph.apply_command(
-        [
-            Command(goto="overridden-target"),
-            Command(update={"value": 1}),
-        ],
-        "node",
-        context,
-    )
-
-    assert context.state == {"value": 1}
-    assert next_node == "overridden-target"
-
-
-def test_apply_command_empty_command_list_finishes():
-    """An empty batch preserves state and finishes."""
-    graph = NodeGraph({}, None)
-    original_state = {"nested": [1]}
-    context = graph.create_context(original_state)
-
-    committed_state = context.state
-    next_node = graph.apply_command([], "node", context)
-
-    assert context.state == original_state
-    assert context.state is committed_state
-    assert context.state["nested"] is committed_state["nested"]
-    assert next_node == _END
-
-
-@pytest.mark.parametrize(
-    "result",
-    [
-        Command(update={"total": 3}),
-        [Command(update={"total": 1}), Command(update={"total": 2})],
-    ],
-    ids=["command", "command-list"],
-)
-def test_apply_command_singleton_batch_keeps_one_node_result(result):
-    """A list target takes one result per node, including a multi-command result."""
+def test_separate_commands_apply_in_call_order():
     graph = NodeGraph({}, None, state_schema=AutoMergeState)
-    context = graph.create_context({"total": 0})
-
-    assert graph.apply_command([result], ["node"], context) == _END
-    assert context.state == {"total": 3}
-
-
-def test_apply_command_singleton_empty_result_finishes():
-    """An empty result contributes no next target."""
-    graph = NodeGraph({"after": Node(lambda state: {})}, "after")
-    context = graph.create_context({"value": 1})
-
-    assert graph.apply_command([[]], ["node"], context) == _END
-    assert context.state == {"value": 1}
+    context = graph.create_context({"values": [1], "total": 0})
+    assert graph.apply_command(Command(update={"values": [2], "total": 3}), context) is None
+    assert graph.apply_command(
+        Command(update={"values": [3], "total": 4}, goto="next"), context
+    ) == "next"
+    assert context.state == {"values": [1, 2, 3], "total": 7}
 
 
-@pytest.mark.parametrize("results", [Command(), [], [Command(), Command()]])
-def test_apply_command_rejects_singleton_batch_result_count_mismatch(results):
-    """A singleton batch requires exactly one result before any state is applied."""
+@pytest.mark.parametrize("goto", [None, "next", [], ["next"], ["a", "a", "b"]])
+def test_apply_command_preserves_goto_and_does_not_schedule(goto):
     graph = NodeGraph({}, None)
     context = graph.create_context({})
+    assert graph.apply_command(Command(update={"count": 1}, goto=goto), context) is goto
+    assert context.state == {"count": 1}
+    assert context.target_node_name == _END
+    assert context.steps == 0
+    assert context.status == "pending"
+    assert context.context_snapshot == []
+    assert context.completion is None
 
-    with pytest.raises(TypeError, match="one result per node"):
-        graph.apply_command(results, ["node"], context)
-    assert context.state == {}
 
-
-@pytest.mark.parametrize("node_name", ["node", ["node"]])
-def test_apply_command_rejects_nested_node_result(node_name):
-    """Batch grouping must not make nested lists legal inside a node result."""
+@pytest.mark.parametrize("command", [{}, [], [Command()], [[Command()]], None])
+def test_apply_command_requires_one_command(command):
     graph = NodeGraph({}, None)
-    context = graph.create_context({})
-    result = [[Command(update={"value": 1})]]
+    context = graph.create_context({"count": 0})
+    with pytest.raises(TypeError, match="command must be a Command"):
+        graph.apply_command(command, context)
+    assert context.state == {"count": 0}
 
-    with pytest.raises(TypeError, match="must return a Command"):
-        graph.apply_command(
-            [result] if isinstance(node_name, list) else result, node_name, context
-        )
-    assert context.state == {}
+
+def test_apply_command_retains_update_when_goto_is_invalid():
+    graph = NodeGraph({}, None)
+    context = graph.create_context({"count": 0})
+    with pytest.raises(TypeError, match="Command.goto"):
+        graph.apply_command(Command(update={"count": 1}, goto=42), context)
+    assert context.state == {"count": 1}
+
+
+@pytest.mark.parametrize("context_kind", ["foreign", "finished", "aborted", "invalid"])
+async def test_apply_command_rejects_unowned_or_terminal_context(context_kind):
+    from apixis import InvalidContextError
+
+    graph = NodeGraph({}, None)
+    context = graph.create_context({"count": 0})
+    if context_kind == "foreign":
+        context = NodeGraph({}, None).create_context({"count": 0})
+    elif context_kind == "finished":
+        await graph.invoke(graph_context=context)
+    elif context_kind == "aborted":
+        await graph.abort(context)
+    else:
+        context = object()
+    with pytest.raises(InvalidContextError):
+        graph.apply_command(Command(update={"count": 1}), context)
+    if context_kind != "invalid":
+        assert context.state == {"count": 0}
+
+
+async def test_apply_command_accepts_running_context():
+    from apixis import get_graph_context
+
+    def step(state):
+        context = get_graph_context()
+        assert graph.apply_command(Command(update={"count": 1}), context) is None
+        return {}
+
+    graph = NodeGraph({"step": Node(step)}, "step")
+    assert await graph.invoke({"count": 0}) == {"count": 1}
 
 
 def test_auto_increase_requires_callable_add_method():
@@ -306,7 +258,6 @@ def test_auto_increase_requires_callable_add_method():
     with pytest.raises(TypeError, match="does not provide a callable __add__"):
         graph.apply_command(
             Command(update={"values": [1]}),
-            "node",
             graph.create_context({"values": MissingAdd()}),
         )
 
@@ -322,7 +273,6 @@ def test_auto_increase_rejects_not_implemented_addition():
     with pytest.raises(TypeError, match="could not add an update"):
         graph.apply_command(
             Command(update={"values": [1]}),
-            "node",
             graph.create_context({"values": UnsupportedAdd()}),
         )
 
@@ -348,7 +298,6 @@ def test_replace_bypasses_auto_increase_and_is_unwrapped():
                 "replaced": Reset([4]),
             }
         ),
-        "node",
         context,
     )
 
@@ -369,21 +318,18 @@ def test_replace_initializes_missing_auto_increase_field():
     context = graph.create_context({})
     graph.apply_command(
         Command(update={"values": [1]}),
-        "node",
         context,
     )
     assert context.state == {"values": [1]}
 
     graph.apply_command(
         Command(update={"values": [2]}),
-        "node",
         context,
     )
     assert context.state == {"values": [1, 2]}
 
     graph.apply_command(
         Command(update={"values": Reset([3])}),
-        "node",
         context,
     )
     assert context.state == {"values": [3]}
@@ -631,7 +577,7 @@ async def test_execute_node_ignores_error_after_attempt_becomes_stale():
 async def test_post_next_propagates_event_pipe_failure(monkeypatch):
     """Posting failures propagate to the caller with the selected target retained."""
     graph = NodeGraph({}, None)
-    context = graph.create_context({})
+    context = _bound_context(graph, "post-failure", {})
 
     async def fail_post_event(**kwargs):
         raise RuntimeError("event pipe unavailable")

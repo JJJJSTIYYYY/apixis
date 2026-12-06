@@ -225,16 +225,23 @@ async def test_command_list_routes_are_flattened_in_order(
     expected_routes,
 ):
     """Specialised multi-command nodes contribute every selected route."""
-    graph = NodeGraph(
-        {
-            name: Node(lambda state: {}, name)
-            for name in ("command_node", "default", "first", "second")
-        },
-        "command_node",
-    )
-    context = graph.create_context({})
+    visited = []
 
-    assert graph.apply_command(commands, "command_node", context) == expected_routes
+    def finish(name):
+        def node(state):
+            visited.append(name)
+            return {}
+        return node
+
+    graph = (
+        GraphManager()
+        .add_node(CommandListNode(commands, "command_node"))
+        .add_node(finish("first"), "first")
+        .add_node(finish("second"), "second")
+        .compile_graph("command_node")
+    )
+    await graph.invoke({})
+    assert visited == ([expected_routes] if isinstance(expected_routes, str) else expected_routes)
 
 
 async def test_later_command_overwrites_same_state_key():
@@ -452,19 +459,26 @@ async def test_concurrent_node_failure_cancels_siblings_without_commit():
 
 async def test_concurrent_routes_follow_command_order_and_deduplicate():
     """Empty targets, explicit lists, and duplicates compose stably."""
-    graph = NodeGraph(
-        {name: Node(lambda state: {}, name) for name in ("A", "B", "C", "D")},
-        "A",
-    )
-    context = graph.create_context({})
+    visited = []
 
-    routes = graph.apply_command(
-        [Command(), Command(goto="A"), Command(goto=None), Command(goto=["A", "B"])],
-        ["A", "B", "C", "D"],
-        context,
-    )
+    def finish(name):
+        def node(state):
+            visited.append(name)
+            return {}
+        return node
 
-    assert routes == ["A", "B"]
+    graph = (
+        GraphManager()
+        .add_node(lambda state: Command(), "A")
+        .add_node(lambda state: Command(goto="next_A"), "B")
+        .add_node(lambda state: Command(goto=None), "C")
+        .add_node(lambda state: Command(goto=["next_A", "next_B", "next_A"]), "D")
+        .add_node(finish("next_A"), "next_A")
+        .add_node(finish("next_B"), "next_B")
+        .compile_graph(["A", "B", "C", "D"])
+    )
+    await graph.invoke({})
+    assert visited == ["next_A", "next_B"]
 
 
 async def test_concurrent_node_timeout_cancels_siblings_without_commit():

@@ -308,7 +308,7 @@ async def test_aborted_stream_snapshot_recovers_without_waiting_for_stale_work()
     with pytest.raises(StopAsyncIteration):
         await anext(first_stream)
 
-    recovered = graph.restore_context(context.context_snapshot)
+    recovered = graph.restore_context(context.get_snapshot())
 
     chunks = [chunk async for chunk in graph.stream(graph_context=recovered)]
 

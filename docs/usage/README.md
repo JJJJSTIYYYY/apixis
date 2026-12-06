@@ -50,6 +50,6 @@ from apixis import GraphManager, EventType, subscribe, __version__
 
 应用通过生命周期、订阅、发布、等待、状态与元数据查询及图执行接口管理运行时。`get_core()` 保留状态和关闭回调接口；内部组件通过私有成员持有。
 
-使用 `subscribe()` 注册和配置 handler，使用 `get_handler_meta()` 查询独立元数据快照，使用 `unsubscribe()` 注销。通过 `get_graph_dispatch_name()` / `get_graph_interrupted_name()` 获取图的事件名称和插件边界，使用 `GraphContext` 和快照接口管理调用状态。
+使用 `subscribe()` 注册和配置 handler，使用 `get_handler_meta()` 查询独立元数据快照，使用 `unsubscribe()` 注销。通过 `get_graph_dispatch_name(graph)` / `get_graph_interrupted_name(graph)` 获取图的事件名称和插件边界，使用 `GraphContext` 和快照接口管理调用状态。
 
 以下划线开头的成员、内部实现类和组件 getter 供框架内部使用。组件归属和依赖设计见[开发文档](../development/README.md)。

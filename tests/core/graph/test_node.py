@@ -6,7 +6,7 @@ import math
 import pytest
 
 from apixis.core.utils.exception import InvalidNodeReturnsError
-from apixis.core.graph import BaseNode, Command, Node, ParallelNode
+from apixis.core.graph import Command, Node, ParallelNode
 
 
 @pytest.mark.parametrize(
@@ -74,6 +74,19 @@ async def test_async_node_is_awaited_and_normalised():
     assert await node.execute({"number": 1}) == Command(update={"number": 2})
 
 
+@pytest.mark.parametrize("parallel", [False, True])
+async def test_sync_callable_returning_future_is_awaited(parallel):
+    """Callable syntax does not decide whether its returned value is awaitable."""
+    def increment(state):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result({"number": state["number"] + 1})
+        return future
+
+    node = ParallelNode([increment]) if parallel else Node(increment)
+    expected = Command(update={"number": 2})
+    assert await node.execute({"number": 1}) == ([expected] if parallel else expected)
+
+
 @pytest.mark.asyncio
 async def test_regular_node_rejects_an_ordered_command_list():
     """Only specialised BaseNode implementations may return command lists."""
@@ -87,22 +100,6 @@ async def test_regular_node_rejects_an_ordered_command_list():
         await node.execute({})
 
 
-def test_base_node_helper_preserves_specialised_command_lists():
-    """Specialised BaseNode implementations may reuse the list normaliser."""
-    assert BaseNode._normalise_result(
-        [
-            {"value": 1},
-            Command(update={"value": 2}),
-        ]
-    ) == [
-        Command(update={"value": 1}),
-        Command(update={"value": 2}),
-    ]
-    assert BaseNode._normalise_result(
-        {"value": 3}
-    ) == Command(update={"value": 3})
-
-
 def test_command_has_independent_update_defaults():
     """Commands do not share mutable update defaults."""
     first = Command()
@@ -114,12 +111,6 @@ def test_command_has_independent_update_defaults():
     assert second.update == {}
     assert first.goto is None
     assert Command(goto=None).goto is None
-
-
-def test_is_command_requires_an_actual_command_instance():
-    """Command-looking dictionaries are not mistaken for Commands."""
-    assert Node._is_command(Command()) is True
-    assert Node._is_command({"update": {}, "goto": None}) is False
 
 
 @pytest.mark.asyncio
@@ -271,6 +262,33 @@ async def test_parallel_node_cancels_and_awaits_siblings_after_failure():
         await asyncio.wait_for(node.execute({}), timeout=1)
 
     assert sibling_cancelled.is_set()
+
+
+async def test_parallel_node_cancellation_waits_for_all_branches():
+    """Cancelling execute completes cleanup before returning to the caller."""
+    started = [asyncio.Event(), asyncio.Event()]
+    stopped = []
+
+    async def first(state):
+        started[0].set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.append("first")
+
+    async def second(state):
+        started[1].set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.append("second")
+
+    execution = asyncio.create_task(ParallelNode([first, second]).execute({}))
+    await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 1)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+    assert set(stopped) == {"first", "second"}
 
 
 @pytest.mark.asyncio

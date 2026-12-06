@@ -24,7 +24,7 @@ async def test_graph_does_not_retain_unused_context_state(restored, aborted):
     context = graph.create_context({"payload": Payload()})
     if restored:
         await graph.invoke(graph_context=context)
-        context = graph.restore_context(context)
+        context = graph.restore_context(context.get_snapshot())
     if aborted:
         context.abort()
 
@@ -36,8 +36,8 @@ async def test_graph_does_not_retain_unused_context_state(restored, aborted):
     assert await graph.invoke({"still_live": True}) == {"still_live": True}
 
 
-async def test_direct_abort_releases_running_ownership_before_invocation_resumes():
-    """A direct abort permits decomposition without waiting for invoke cleanup."""
+async def test_decompose_after_abort_leaves_registration_until_invocation_exits():
+    """Only running status blocks retirement; invocation exit releases ownership."""
     started = asyncio.Event()
     release = asyncio.Event()
 
@@ -54,9 +54,12 @@ async def test_direct_abort_releases_running_ownership_before_invocation_resumes
         with pytest.raises(RuntimeError, match="running"):
             graph.decompose(force=False)
         context.abort()
+        assert context in graph._contexts
         # No suspension occurs between abort and decomposition.
         graph.decompose(force=False)
+        assert context in graph._contexts
         assert await asyncio.wait_for(invocation, 1) == {"value": "saved"}
+        assert not graph._contexts
     finally:
         release.set()
         await asyncio.gather(invocation, return_exceptions=True)
@@ -99,6 +102,7 @@ async def test_terminal_stream_releases_ownership_before_iteration_ends(outcome)
         graph.decompose(force=False)
         with pytest.raises(expected_error or StopAsyncIteration):
             await anext(stream)
+        assert not graph._contexts
     finally:
         release.set()
         await stream.aclose()

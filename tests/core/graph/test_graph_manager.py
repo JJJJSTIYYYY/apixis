@@ -168,8 +168,8 @@ async def test_compile_without_snapshots_aborts_at_committed_state():
         assert result == {"items": ["committed"]}
         assert context.status == "aborted"
         assert context.context_snapshot == []
-        with pytest.raises(RuntimeError, match="without a snapshot"):
-            graph.restore_context(context)
+        with pytest.raises(TypeError, match="snapshot must be a dict"):
+            graph.restore_context(context.get_snapshot())
         result["items"].append("caller-only")
         assert context.state == {"items": ["committed"]}
     finally:
@@ -360,9 +360,9 @@ def test_compile_rejects_glob_namespace_without_changing_registry(namespace, exi
     assert original._decomposed is False
 
 
-@pytest.mark.parametrize("namespace", [None, "", GLOBALNS])
-def test_global_event_name_and_ownership_check_use_canonical_namespace(namespace):
-    """Global aliases share event naming and the strict ownership check."""
+@pytest.mark.parametrize("namespace", [GLOBALNS])
+def test_explicit_global_event_name_checks_ownership(namespace):
+    """An explicit global namespace uses the strict ownership check."""
     event_name = f"{GRAPH_DISPATCH}_{GLOBALNS}"
     assert get_graph_dispatch_name(namespace) == event_name
     with pytest.raises(KeyError, match="<global>"):

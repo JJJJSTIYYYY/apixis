@@ -1,0 +1,251 @@
+{
+  "date": "2026-12-06",
+  "order": [
+    "before",
+    "after",
+    "after",
+    "before"
+  ],
+  "runs": [
+    {
+      "source": "before",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "driver_sha256": "2455d4a6fb20e1d985cc257884f9b17a2977fa84a5ff193a69f61f0f672f6ff4",
+        "source_sha256": "587e8d91061016ac5c7af546a2fdd2a500b61cb20af8afc1cff5d12c04b9caf0",
+        "workload": {
+          "warmup_rounds": 1,
+          "measured_rounds": 7,
+          "graphs_per_round": 256,
+          "nodes_per_graph": 8,
+          "executions_per_round": 100000,
+          "garbage_collection": "gc.collect before each round; automatic GC enabled",
+          "graph_timing": "registration and compilation; decomposition and graph checks excluded",
+          "execute_timing": "repeated execution of a precreated Node; post-round checks excluded"
+        },
+        "results": {
+          "registration_and_compilation": {
+            "unit": "microseconds_per_graph",
+            "samples": [
+              31.9423829751031,
+              30.717121035195305,
+              31.503906029684003,
+              31.41438673992525,
+              31.22493740193022,
+              30.86914057348622,
+              31.659996011512703
+            ],
+            "median": 31.41438673992525
+          },
+          "sync_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              593.439590302296,
+              593.7245802488178,
+              596.5341703267768,
+              593.5112497536466,
+              594.5904203690588,
+              598.9725003018975,
+              592.3225003061816
+            ],
+            "median": 593.7245802488178
+          },
+          "async_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              518.2379198959097,
+              511.77292014472187,
+              513.3916699560359,
+              543.6720798024908,
+              517.0304200146347,
+              511.8437501369045,
+              515.5558401020244
+            ],
+            "median": 515.5558401020244
+          }
+        }
+      }
+    },
+    {
+      "source": "after",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "driver_sha256": "2455d4a6fb20e1d985cc257884f9b17a2977fa84a5ff193a69f61f0f672f6ff4",
+        "source_sha256": "b4023416a2e9cc1b1c1b0c26956a1222c8845fc62554b817981af8bba189d41a",
+        "workload": {
+          "warmup_rounds": 1,
+          "measured_rounds": 7,
+          "graphs_per_round": 256,
+          "nodes_per_graph": 8,
+          "executions_per_round": 100000,
+          "garbage_collection": "gc.collect before each round; automatic GC enabled",
+          "graph_timing": "registration and compilation; decomposition and graph checks excluded",
+          "execute_timing": "repeated execution of a precreated Node; post-round checks excluded"
+        },
+        "results": {
+          "registration_and_compilation": {
+            "unit": "microseconds_per_graph",
+            "samples": [
+              20.74202348012477,
+              20.628742277040146,
+              20.645179802158964,
+              20.809409988942207,
+              20.20556644311,
+              20.030109226354398,
+              20.700843833765248
+            ],
+            "median": 20.645179802158964
+          },
+          "sync_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              500.1079203793779,
+              518.6470795888454,
+              501.0158300865442,
+              499.10707981325686,
+              496.3141697226093,
+              496.9883401645348,
+              497.50541977118706
+            ],
+            "median": 499.10707981325686
+          },
+          "async_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              411.96957987267524,
+              412.62082988396287,
+              411.3937501097098,
+              415.1495796395466,
+              413.8245800277218,
+              412.0983398752287,
+              415.09624978061765
+            ],
+            "median": 412.62082988396287
+          }
+        }
+      }
+    },
+    {
+      "source": "after",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "driver_sha256": "2455d4a6fb20e1d985cc257884f9b17a2977fa84a5ff193a69f61f0f672f6ff4",
+        "source_sha256": "b4023416a2e9cc1b1c1b0c26956a1222c8845fc62554b817981af8bba189d41a",
+        "workload": {
+          "warmup_rounds": 1,
+          "measured_rounds": 7,
+          "graphs_per_round": 256,
+          "nodes_per_graph": 8,
+          "executions_per_round": 100000,
+          "garbage_collection": "gc.collect before each round; automatic GC enabled",
+          "graph_timing": "registration and compilation; decomposition and graph checks excluded",
+          "execute_timing": "repeated execution of a precreated Node; post-round checks excluded"
+        },
+        "results": {
+          "registration_and_compilation": {
+            "unit": "microseconds_per_graph",
+            "samples": [
+              20.248535292921588,
+              20.833168036915595,
+              20.685871049863636,
+              20.589355472111492,
+              20.76269538520137,
+              20.166179865555023,
+              20.05728902076953
+            ],
+            "median": 20.589355472111492
+          },
+          "sync_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              496.3420797139407,
+              498.4454205259681,
+              496.0720799863338,
+              498.80041973665357,
+              494.45000011473894,
+              496.7433400452137,
+              495.56542013306165
+            ],
+            "median": 496.3420797139407
+          },
+          "async_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              426.44041997846216,
+              423.3516601379961,
+              423.1879103463143,
+              423.65250003058463,
+              426.16792023181915,
+              424.9837499810383,
+              426.6554198693484
+            ],
+            "median": 424.9837499810383
+          }
+        }
+      }
+    },
+    {
+      "source": "before",
+      "report": {
+        "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+        "platform": "Darwin 27.2.0 arm64",
+        "driver_sha256": "2455d4a6fb20e1d985cc257884f9b17a2977fa84a5ff193a69f61f0f672f6ff4",
+        "source_sha256": "587e8d91061016ac5c7af546a2fdd2a500b61cb20af8afc1cff5d12c04b9caf0",
+        "workload": {
+          "warmup_rounds": 1,
+          "measured_rounds": 7,
+          "graphs_per_round": 256,
+          "nodes_per_graph": 8,
+          "executions_per_round": 100000,
+          "garbage_collection": "gc.collect before each round; automatic GC enabled",
+          "graph_timing": "registration and compilation; decomposition and graph checks excluded",
+          "execute_timing": "repeated execution of a precreated Node; post-round checks excluded"
+        },
+        "results": {
+          "registration_and_compilation": {
+            "unit": "microseconds_per_graph",
+            "samples": [
+              31.537597578790155,
+              32.160316322915605,
+              31.551269557894557,
+              31.61881636515318,
+              31.733562536828686,
+              31.59196080559923,
+              31.123046937864274
+            ],
+            "median": 31.59196080559923
+          },
+          "sync_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              572.2033296478912,
+              577.8824997832999,
+              576.1845799861476,
+              577.2570800036192,
+              575.0437499955297,
+              582.9133297083899,
+              577.4487502640113
+            ],
+            "median": 577.2570800036192
+          },
+          "async_Node.execute": {
+            "unit": "nanoseconds_per_execution",
+            "samples": [
+              512.1708399383351,
+              508.38833965826774,
+              509.2816700926051,
+              504.40708000678575,
+              506.4554198179394,
+              506.79915992077446,
+              506.1174998991192
+            ],
+            "median": 506.79915992077446
+          }
+        }
+      }
+    }
+  ]
+}

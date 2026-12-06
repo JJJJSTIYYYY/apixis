@@ -20,7 +20,7 @@ async def test_snapshot_and_restored_targets_have_independent_lists(names):
 
     await asyncio.wait_for(graph.invoke(graph_context=context), timeout=1)
     snapshot = context.context_snapshot[-1]
-    restored = graph.restore_context(context)
+    restored = graph.restore_context(context.get_snapshot())
 
     live_target.append("live-only")
     assert snapshot["target_node_name"] == names

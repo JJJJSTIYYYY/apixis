@@ -5,8 +5,6 @@ from typing import Annotated, Any, TypedDict
 
 import pytest
 
-from apixis.core.graph.base import _END
-
 from apixis.core.graph import (
     AutoMerge,
     Command,
@@ -144,18 +142,17 @@ def test_apply_command_commits_explicit_keep_ref_update_to_context():
                 "ordinary": {"values": []},
             }
         ),
-        "node",
         context,
     )
 
     assert original_state["resource"] is original_resource
     assert context.state["resource"] is replacement_resource
     assert context.state["ordinary"] == {"values": []}
-    assert next_node == _END
+    assert next_node is None
 
 
-def test_command_batch_uses_the_latest_committed_context_state():
-    """Each batched command observes the state committed by its predecessor."""
+def test_sequential_commands_use_the_latest_committed_context_state():
+    """Each command observes the state committed by its predecessor."""
     resource = UncopyableResource()
     graph = NodeGraph({}, None, state_schema=KeepRefState)
     context = graph.create_context(
@@ -165,18 +162,15 @@ def test_command_batch_uses_the_latest_committed_context_state():
         }
     )
 
-    next_node = graph.apply_command(
-        [
-            Command(update={"messages": ["first"]}),
-            Command(update={"messages": ["second"]}),
-        ],
-        "node",
-        context,
-    )
+    for command in [
+        Command(update={"messages": ["first"]}),
+        Command(update={"messages": ["second"]}),
+    ]:
+        next_node = graph.apply_command(command, context)
 
     assert context.state["resource"] is resource
     assert context.state["messages"] == ["initial", "first", "second"]
-    assert next_node == _END
+    assert next_node is None
 
 
 def test_reset_commits_exact_keep_ref_replacement_to_context():
@@ -188,7 +182,6 @@ def test_reset_commits_exact_keep_ref_replacement_to_context():
 
     graph.apply_command(
         Command(update={"resource": Reset(replacement_resource)}),
-        "node",
         context,
     )
 

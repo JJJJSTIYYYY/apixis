@@ -12,6 +12,7 @@ from apixis.core.event.factory import get_handler_registry
 from apixis.core.graph import NodeGraph, Node, KeepRef, AutoMerge
 from apixis.core.graph.base import namespace_set
 from apixis.core.graph.utils import acquire_namespace, release_namespace
+from apixis.core.graph.utils.namespace import get_namespace_owner
 from apixis.core.graph.context import get_stream_writer
 
 
@@ -76,8 +77,9 @@ async def test_forced_decompose_aborts_only_running_contexts():
         graph.decompose(force=True)
         assert all(c.status == "aborted" for c in contexts)
         assert pending.status == "pending"
-        assert not graph._contexts
+        assert graph._contexts == set(contexts)
         results = await asyncio.wait_for(asyncio.gather(*tasks), 1)
+        assert not graph._contexts
         assert [r["history"] for r in results] == [["a"], ["b"]]
         # Register and run a new graph while both old nodes are still blocked.
         replacement = NodeGraph({}, None, using_namespace=graph.namespace)
@@ -195,13 +197,19 @@ async def test_rejected_shortcut_does_not_leave_an_unreachable_context():
 async def test_namespace_registration_without_decomposition_only_changes_ownership():
     """Explicit registry-only cleanup does not require lifecycle capabilities."""
     owner = SimpleNamespace(namespace="pure-registry")
+    foreign = SimpleNamespace(namespace=owner.namespace)
     before = dict(get_handler_registry().registry)
     try:
+        assert get_namespace_owner(owner.namespace) is None
         assert acquire_namespace(owner) is owner
+        assert get_namespace_owner(owner.namespace) is owner
         assert "pure-registry" in namespace_set
         assert get_handler_registry().registry == before
         with pytest.raises(ValueError, match="already in use"):
-            acquire_namespace(SimpleNamespace(namespace="pure-registry"))
+            acquire_namespace(foreign)
+        release_namespace(foreign)
+        assert get_namespace_owner(owner.namespace) is owner
     finally:
-        release_namespace(owner, decompose_immediately=False)
+        release_namespace(owner)
+    assert get_namespace_owner(owner.namespace) is None
     assert get_handler_registry().registry == before

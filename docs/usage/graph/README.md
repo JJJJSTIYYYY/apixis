@@ -8,6 +8,8 @@
 
 Graph API 的主要入口是 `GraphManager`。它负责注册节点与 state 策略，`compile_graph()` 返回可执行的 `NodeGraph`。
 
+事件名称查询 `get_graph_dispatch_name(graph)` 和 `get_graph_interrupted_name(graph)` 必须显式传入 graph 或非空 namespace；全局 namespace 使用字符串 `"<global>"`，`None` 和空字符串会被拒绝。独立 `interrupted_hook(namespace)` 同样要求显式 namespace。
+
 图领域异常 `GraphNodeError`、`InvalidNodeReturnsError` 和 `InvalidContextError` 从 `apixis.core.graph` 导出，顶层 `apixis` 也提供同名类型。
 
 ## 构建图
@@ -31,11 +33,11 @@ graph = (
 
 ### `GraphManager(state_schema=None)`
 
-可选 `state_schema` 用于声明 `AutoMerge` / `KeepRef` 等 state 策略。
+可选 `state_schema` 只声明 `AutoMerge` / `KeepRef` 等策略，不转换输入、补充默认值或校验字段值类型。schema 可以是 `TypedDict` 或普通注解类，运行时 state 始终使用字典。
 
-### `add_node(node_func, node_name=None, *, timeout=None)`
+### `add_node(node_func, node_name=None, *, timeout=...)`
 
-注册同步/异步函数或 `BaseNode`。普通函数默认使用 `__name__` 作为节点名。
+注册同步/异步函数或 `BaseNode`。普通函数默认使用 `__name__` 作为节点名。省略 `timeout` 时继承节点的超时配置；显式传 `None` 或非正数时解除本次注册的超时限制，正数则覆盖为对应秒数。
 
 注册时保存图内名称和超时配置，不修改传入的节点对象；编译后的图固定这两项配置。复用同一节点不会改变已有图的配置，执行对象及其资源仍共享。
 
@@ -97,6 +99,8 @@ result = await graph.invoke(graph_context=context)
 ```
 
 不能同时传 `state` 和 `graph_context`。
+
+`state` 必须是字典，可通过 `TypedDict` 标注字段类型。非字典 state 会抛出 `TypeError`。`stream()` 和 `create_context()` 接受相同状态类型；详见[状态类型](state.md#状态类型)。
 
 在前台事件 handler 或图节点中等待另一个图的 `invoke()` 时，等待完成期间会挂起当前 handler chain、释放其调度容量，并在继续执行前恢复容量。
 
@@ -178,18 +182,18 @@ all_snapshots = context.get_all_snapshots()
 恢复由图负责，返回新的 `pending` context；传给 `invoke(graph_context=...)` 后继续执行：
 
 ```python
-restored = graph.restore_context(context)
+snapshot = context.get_snapshot()  # 或 get_snapshot(index) 显式选择旧版本
 restored = graph.restore_context(snapshot)
-restored = graph.restore_context(snapshot_list, version=-1)
+result = await graph.invoke(graph_context=restored)
 ```
 
-恢复结果属于同一个 `NodeGraph`，不能跨图使用。
+恢复接口只接收一个明确的快照字典，不接收 context、列表或 `version` 参数。恢复结果属于同一个 `NodeGraph`，不能跨图使用；新 context 的历史从这一个快照开始，不继承原历史前缀。
 
 保存、读取和恢复快照均会对状态做深拷贝，包括 `KeepRef` 字段。快照不会保留资源对象的原引用；恢复后修改状态也不会改写原快照。
 
-`context.max_snapshots` 是该图的快照条数上限，自动和手动保存均只保留最近记录；恢复历史也按此上限裁剪。`version` 索引当前保留的历史，已淘汰的快照无法从 context 恢复。
+`context.max_snapshots` 是该图的快照条数上限，自动和手动保存均只保留最近记录。`get_snapshot(index)` 的索引指向当前保留的历史；已淘汰的快照无法从 context 读取。
 
-通过 `compile_graph(..., no_snapshot=True)` 或 `NodeGraph(..., no_snapshot=True)` 关闭自动快照后，节点输入、命令更新和正常返回结果仍按原来的 state 策略复制。新建 context 不会自动积累历史；没有手动保存的快照时，`restore_context(context)` 会抛异常。
+通过 `compile_graph(..., no_snapshot=True)` 或 `NodeGraph(..., no_snapshot=True)` 关闭自动快照后，节点输入、命令更新和正常返回结果仍按原来的 state 策略复制。新建 context 不会自动积累历史；没有手动保存的快照时，`get_snapshot()` 返回 `None`，没有可恢复的 checkpoint。
 
 ## Abort
 
@@ -199,8 +203,12 @@ await graph.abort(context)
 context.abort()
 ```
 
-abort 使用最近一次 checkpoint 作为返回边界，并对返回的快照状态完整深拷贝，包括 `KeepRef` 字段。已经开始执行的节点可能继续完成自身协程，但其结果不会再提交到已中止 invocation。
-关闭自动快照且没有手动保存 checkpoint 时，abort 返回已提交的当前 state；正在执行的节点尚未返回的更新不会提交。
+中止后，`invoke()` 以最近一次 checkpoint 作为返回边界，并对返回的快照状态完整深拷贝，包括 `KeepRef` 字段。已经开始执行的节点可能继续完成自身协程，但其结果不会再提交到已中止 invocation。
+关闭自动快照且没有手动保存 checkpoint 时，中止的 `invoke()` 返回已提交的当前 state；正在执行的节点尚未返回的更新不会提交。
+
+两个 abort 接口均返回 `None`。`context.abort()` 同步标记 `aborted` 并完成 completion，使等待 completion 的图调用可以恢复；它不调用图，也不处理图的运行登记。pending context 没有 completion，中止后保持终态，不能再执行。
+
+`await graph.abort(context)` 校验归属和图的可用状态后发出终止信号，不让出事件循环，也不等待 invocation 或正在执行的节点退出。直接调用 `context.abort()` 发出相同信号，图在后续调度和提交前读取实际状态，停止该调用的后续执行。完成 completion 不会打断尚未结束的发布等待。图调用返回或抛异常后，其运行登记已经释放；发出信号时不保证登记立即移除。重复中止保持幂等。
 
 ## Interrupt / Block
 
@@ -220,7 +228,7 @@ async def on_interrupted(block):
     block.resolve("yes")
 ```
 
-也可以按 namespace 注册：
+也可以显式指定 namespace 注册；独立 `interrupted_hook()` 没有默认全局 namespace：
 
 ```python
 from apixis import interrupted_hook

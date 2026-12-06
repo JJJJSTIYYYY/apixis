@@ -6,7 +6,7 @@ import copy
 from asyncio import Future
 from dataclasses import dataclass, field
 import time
-from typing import Any, Callable, Literal, TypeAlias, TypedDict
+from typing import Any, Literal, TypeAlias, TypedDict
 
 from apixis.core.config.core_config import GRAPH_MAX_SNAPSHOTS
 from apixis.core.utils.validation import validate_int
@@ -58,9 +58,9 @@ class GraphContext:
 
     The immutable public graph_id identifies ownership without retaining a
     graph object. Use graph.create_context() and graph.restore_context() to
-    prepare contexts. The graph manages only running attempts. Contexts store
-    state references; their graph applies schema-specific copy and merge
-    policies at execution boundaries.
+    prepare contexts. The graph retains accepted invocations until their
+    execution scope exits. Contexts store state references; their graph applies
+    schema-specific copy and merge policies at execution boundaries.
     """
 
     _graph_id: str
@@ -86,11 +86,6 @@ class GraphContext:
     _status: GraphContextStatus = field(
         default="pending",
         init=False,
-    )
-    _on_terminal: Callable[[GraphContext], None] | None = field(
-        default=None,
-        init=False,
-        repr=False,
     )
 
     def __post_init__(self) -> None:
@@ -141,10 +136,6 @@ class GraphContext:
                 f"Invalid GraphContext status transition: {self._status} -> {status}."
             )
         self._status = status
-        if status != "running" and self._on_terminal is not None:
-            # Release runtime ownership at the transition, even for direct aborts.
-            on_terminal, self._on_terminal = self._on_terminal, None
-            on_terminal(self)
 
     def _bind(
         self,
@@ -152,7 +143,6 @@ class GraphContext:
         run_id: str,
         completion: Future[Any],
         stream_writer: StreamWriter,
-        on_terminal: Callable[[GraphContext], None] | None = None,
     ) -> None:
         """Attach runtime resources to one pending attempt without copying state."""
         # Validate before replacing any resources belonging to an older run.
@@ -166,7 +156,6 @@ class GraphContext:
                 stream_writer(chunk)
 
         self.stream_writer = StreamWriter(send)
-        self._on_terminal = on_terminal
 
     def _set_target_node(self, target_node_name: str | list[str]) -> None:
         """Record the node or concurrent batch targeted by dispatch."""
@@ -240,7 +229,13 @@ class GraphContext:
             completion.set_exception(error)
 
     def abort(self) -> None:
-        """Abort a pending or running attempt at its latest snapshot."""
+        """Mark this attempt aborted and resolve completion at its checkpoint.
+
+        Pending attempts have no completion. Repeated aborts preserve the first
+        result. This synchronous state transition never calls into the graph;
+        graph execution observes the terminal state and performs its own cleanup.
+        Already executing nodes may continue, but their updates cannot commit.
+        """
         self._transition_to("aborted")
         completion = self.completion
         # Pending contexts own no runtime resources or graph management reference.

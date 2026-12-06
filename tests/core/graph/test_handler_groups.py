@@ -89,7 +89,7 @@ def test_late_cleanup_cannot_remove_new_graph_using_same_namespace():
     registry = get_handler_registry()
     event_name = get_graph_interrupted_name(old)
     # Registry-only release leaves the old graph live, with an owned hook.
-    release_namespace(old, decompose_immediately=False)
+    release_namespace(old)
     unsubscribe(old.dispatch_name)
     new = NodeGraph({}, None, using_namespace=old.namespace)
     new.add_interrupted_hook(AsyncMock(), name="new.hook")

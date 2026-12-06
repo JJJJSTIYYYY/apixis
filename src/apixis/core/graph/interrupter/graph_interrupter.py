@@ -186,7 +186,7 @@ def register_interrupted_hook(
 
 
 def interrupted_hook(
-    namespace: str | None = None,
+    namespace: str,
     *,
     exist_ok: bool = True,
 ) -> Callable[
@@ -198,6 +198,17 @@ def interrupted_hook(
     The event runtime dispatches :class:`ApixEvent` objects internally. This
     decorator hides that transport detail and gives application callbacks the
     ``Block`` promised by the public API.
+
+    Args:
+        namespace: Required non-empty namespace. Pass "<global>" explicitly for
+            a global hook. Use graph.add_interrupted_hook() for a graph-owned
+            callback whose registration is removed when the graph decomposes.
+        exist_ok: Replace an existing same-name hook when True; otherwise reject
+            a conflicting registration. Standalone hooks own their lifecycle.
+
+    Raises:
+        TypeError: If namespace is None rather than an explicit namespace.
+        ValueError: If namespace is empty.
 
     Usage:
         @interrupted_hook(namespace="agent")

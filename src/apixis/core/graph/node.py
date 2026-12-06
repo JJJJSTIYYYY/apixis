@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import asyncio
-import functools
 import inspect
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, TypeGuard, TypeVar
+from types import EllipsisType
+from typing import TypeVar
 
 from apixis.core.utils.exception import InvalidNodeReturnsError
 from apixis.core.graph.base import Command, NodeFunction
@@ -17,7 +19,6 @@ _TaskResult = TypeVar("_TaskResult")
 class BaseNode(ABC):
 
     name: str
-    func: Any
     _timeout: float | None = None
 
     def __init__(self, *args, **kwargs):
@@ -38,38 +39,18 @@ class BaseNode(ABC):
         self,
         state: dict,
     ) -> Command | list[Command]:
-        pass  # pragma: no cover - implemented by concrete nodes
+        """Process a node-local state dictionary snapshot.
 
-    @staticmethod
-    def _is_command(value: Any) -> TypeGuard[Command]:
-        """Return whether ``value`` is an actual :class:`Command` instance."""
-        return isinstance(value, Command)
-
-    @staticmethod
-    def _normalise_result(
-        result: object,
-    ) -> Command | list[Command]:
-        """Convert a node return value into one or more commands.
-
-        A regular mapping is always treated as a state update. Only an actual
-        :class:`Command` instance may select the next step. Lists are normalised item
-        by item and preserve their original order.
-
-        Raises:
-            InvalidNodeReturnsError: If the value cannot represent a valid command.
+        Return commands describing incremental updates and next targets. The
+        graph owns copying and committing updates; mutations to ordinary state
+        fields here do not update the invocation's live state.
         """
-        if isinstance(result, list):
-            return [
-                BaseNode._normalise_single_result(item)
-                for item in result
-            ]
-
-        return BaseNode._normalise_single_result(result)
+        pass  # pragma: no cover - implemented by concrete nodes
 
     @staticmethod
     def _normalise_single_result(result: object) -> Command:
         """Convert one node return value into a :class:`Command`."""
-        if BaseNode._is_command(result):
+        if isinstance(result, Command):
             update = result.update
             goto = result.goto
 
@@ -129,48 +110,29 @@ class BaseNode(ABC):
             raise
 
 
-    def _wrap_func(
-        self,
-        func: NodeFunction,
-    ) -> Callable[
-        [dict],
-        Awaitable[Command | list[Command]],
-    ]:
-        """Wrap ``func`` so sync and async callables share one async interface.
-        The wrapped function returns one command or an ordered command list.
-        """
-        @functools.wraps(func)
-        async def wrapped(
-            state: dict,
-        ) -> Command | list[Command]:
-            """Invoke the original callable and normalise its returned value."""
-            result = func(state)
-            if inspect.isawaitable(result):
-                result = await result
-            return self._normalise_result(result)
-        return wrapped
-
-
-@dataclass(frozen=True)
-class _NodeBinding(BaseNode):
-    """Graph-local configuration referencing a shared execution object."""
+@dataclass(frozen=True, slots=True)
+class _NodeBinding:
+    """Immutable graph-local name and timeout for a shared execution object."""
 
     name: str
     node: BaseNode
-    _timeout: float | None
+    timeout: float | None
 
     @classmethod
     def capture(
-        cls, node: BaseNode, name: str, timeout: float | None = None,
-    ) -> "_NodeBinding":
+        cls,
+        node: BaseNode | _NodeBinding,
+        name: str,
+        timeout: float | None | EllipsisType = ...,
+    ) -> _NodeBinding:
+        if isinstance(node, cls):
+            if timeout is Ellipsis:
+                return node if name == node.name else cls(name, node.node, node.timeout)
+            return cls(name, node.node, validate_timeout(timeout, "Node timeout"))
         configured_timeout = validate_timeout(
-            node.timeout if timeout is None else timeout, "Node timeout",
+            node.timeout if timeout is Ellipsis else timeout, "Node timeout",
         )
-        execution_node = node.node if isinstance(node, cls) else node
-        return cls(name, execution_node, configured_timeout)
-
-    async def execute(self, state: dict) -> Command | list[Command]:
-        return await self.node.execute(state)
+        return cls(name, node, configured_timeout)
 
 
 class Node(BaseNode):
@@ -186,46 +148,28 @@ class Node(BaseNode):
         self,
         func: NodeFunction,
         name: str | None = None,
-        timeout: float | None = None
-    ):
+        timeout: float | None = None,
+    ) -> None:
         """Create a node.
 
         Args:
             func: Callable invoked with a copy of the current graph state.
             name: Unique node name. Defaults to ``func.__name__``.
+            timeout: Execution timeout in seconds; None and non-positive values
+                wait indefinitely. The graph applies the timeout when dispatching.
 
         Raises:
             ValueError: If no callable or usable name is supplied.
         """
-        if func is None or not isinstance(func, Callable):
+        if not callable(func):
             raise ValueError("A graph node requires a callable function.")
 
         self.name = name or func.__name__
         if not self.name:
             raise ValueError("A graph node requires a name.")
 
-        self.func = self._wrap_func(func)
+        self.func = func
         self.timeout = timeout
-
-
-    @staticmethod
-    def _normalise_result(
-        result: object,
-    ) -> Command:
-        """Normalise one regular node result.
-
-        Ordered command lists are reserved for specialised ``BaseNode``
-        implementations such as ``ToolNode``. A regular callable-backed node
-        must return exactly one mapping or :class:`Command`.
-        """
-        if isinstance(result, list):
-            raise InvalidNodeReturnsError(
-                "Regular node functions must return a dict or Command, "
-                "not list[Command]."
-            )
-
-        return BaseNode._normalise_single_result(result)
-
 
     async def execute(
         self,
@@ -234,12 +178,20 @@ class Node(BaseNode):
         """Execute the callable and return its normalised command result.
 
         Args:
-            state: State snapshot supplied to the node callable.
+            state: Dictionary snapshot supplied to the callable.
 
         Returns:
             Exactly one normalised command.
         """
-        return await self.func(state)
+        result = self.func(state)
+        if inspect.isawaitable(result):
+            result = await result
+        if isinstance(result, list):
+            raise InvalidNodeReturnsError(
+                "Regular node functions must return a dict or Command, "
+                "not list[Command]."
+            )
+        return self._normalise_single_result(result)
 
 
 class ParallelNode(BaseNode):
@@ -253,13 +205,13 @@ class ParallelNode(BaseNode):
     """
 
     name: str
-    func: tuple[Callable[[dict], Awaitable[Command]], ...]
+    func: tuple[NodeFunction, ...]
 
     def __init__(
         self,
         funcs: list[NodeFunction] | tuple[NodeFunction, ...],
         name: str = "parallel",
-        timeout: float | None = None
+        timeout: float | None = None,
     ) -> None:
         """Create a concurrent collection of regular node functions.
 
@@ -285,35 +237,36 @@ class ParallelNode(BaseNode):
             raise ValueError("Every parallel graph node branch must be callable.")
 
         self.name = name
-        self.func = tuple(
-            self._wrap_func(func)
-            for func in funcs
-        )
+        self.func = tuple(funcs)
         self.timeout = timeout
 
-    @staticmethod
-    def _normalise_result(
-        result: object,
-    ) -> Command:
-        """Normalise one branch result without allowing nested command lists."""
+    async def _execute_branch(self, branch: NodeFunction, state: dict) -> Command:
+        """Invoke one original branch and require exactly one command result."""
+        result = branch(state)
+        if inspect.isawaitable(result):
+            result = await result
         if isinstance(result, list):
             raise InvalidNodeReturnsError(
                 "Parallel node branch functions must return a dict or Command, "
                 "not list[Command]."
             )
-        return BaseNode._normalise_single_result(result)
+        return self._normalise_single_result(result)
 
     async def execute(
         self,
         state: dict,
     ) -> list[Command]:
-        """Execute every branch concurrently and return commands in input order."""
+        """Execute branches with one shared state dictionary snapshot.
+
+        Results follow branch declaration order. Non-dictionary state raises
+        TypeError before any branch starts.
+        """
         if not isinstance(state, dict):
             raise TypeError("Graph state must be a dict.")
 
         tasks = [
             asyncio.create_task(
-                branch(state),
+                self._execute_branch(branch, state),
                 name=(
                     f"graph-node-{self.name}-branch-{index}-"
                     f"{getattr(branch, '__name__', 'anonymous')}"
