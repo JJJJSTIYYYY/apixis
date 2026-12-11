@@ -569,7 +569,7 @@ class NodeGraph:
                 return
 
             self._ensure_not_decomposed()
-            command_groups = self._normalise_command_groups(results, normalized_node_names)
+            command_groups = self._normalise_command_groups(results)
             next_node = self._apply_command_groups(
                 command_groups,
                 normalized_node_names,
@@ -693,12 +693,9 @@ class NodeGraph:
 
     @staticmethod
     def _normalise_command_groups(
-        results: object,
-        normalized_node_names: list[str],
+        results: list[Command | list[Command]],
     ) -> list[list[Command]]:
-        """Validate one result per source node and normalise each command group."""
-        if not isinstance(results, list) or len(results) != len(normalized_node_names):
-            raise TypeError("A concurrent batch must return one result per node.")
+        """Validate node results and normalise them into command groups."""
         groups: list[list[Command]] = []
         for result in results:
             if isinstance(result, Command):
