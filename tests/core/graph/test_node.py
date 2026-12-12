@@ -291,6 +291,61 @@ async def test_parallel_node_cancellation_waits_for_all_branches():
     assert set(stopped) == {"first", "second"}
 
 
+@pytest.mark.parametrize("branch_count", [1, 2])
+async def test_parallel_node_preserves_caller_cancellation_when_branches_suppress_it(branch_count):
+    """A returned branch result cannot replace cancellation of execute()."""
+    started = [asyncio.Event() for _ in range(branch_count)]
+    cleaning = [asyncio.Event() for _ in range(branch_count)]
+    release_cleanup = asyncio.Event()
+    cleaned = []
+
+    def branch(index):
+        async def work(state):
+            started[index].set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cleaning[index].set()
+                await release_cleanup.wait()
+                cleaned.append(index)
+                return {"discarded": True}
+        return work
+
+    execution = asyncio.create_task(
+        ParallelNode([branch(index) for index in range(branch_count)]).execute({})
+    )
+    try:
+        async with asyncio.timeout(1):
+            await asyncio.gather(*(event.wait() for event in started))
+            execution.cancel()
+            await asyncio.gather(*(event.wait() for event in cleaning))
+            assert not execution.done()
+            release_cleanup.set()
+            with pytest.raises(asyncio.CancelledError):
+                await execution
+            assert sorted(cleaned) == list(range(branch_count))
+    finally:
+        release_cleanup.set()
+        execution.cancel()
+        await asyncio.gather(execution, return_exceptions=True)
+
+
+@pytest.mark.parametrize("branch_count", [1, 2])
+async def test_parallel_node_allows_caller_to_continue_after_previously_handled_cancellation(branch_count):
+    """An earlier caught cancellation must not invalidate a new execution."""
+    async def execute_after_cancellation():
+        asyncio.current_task().cancel()
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+        return await ParallelNode([lambda state: {"value": 1}] * branch_count).execute({})
+
+    assert await asyncio.create_task(execute_after_cancellation()) == [
+        Command(update={"value": 1}) for _ in range(branch_count)
+    ]
+
+
 @pytest.mark.asyncio
 async def test_parallel_node_rejects_nested_command_lists():
     """Each parallel branch contributes exactly one command to the join."""

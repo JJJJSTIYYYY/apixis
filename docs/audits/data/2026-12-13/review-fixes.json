@@ -1,0 +1,575 @@
+{
+  "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "driver_sha256": "a99da4dec431966ff201ed5da1a800df73b4ea7908a033276ea3e1c28cfd708a",
+  "order": [
+    "before",
+    "after",
+    "after",
+    "before"
+  ],
+  "summary": {
+    "graph/snapshots-False": {
+      "before": {
+        "median_s": 0.71942545849015,
+        "min_s": 0.7069958329666406,
+        "max_s": 0.7646807080018334,
+        "samples": 6,
+        "worker_medians_s": [
+          0.7426405000151135,
+          0.7148880420136265
+        ]
+      },
+      "after": {
+        "median_s": 0.5861885830236133,
+        "min_s": 0.5842895419918932,
+        "max_s": 0.5891604589996859,
+        "samples": 6,
+        "worker_medians_s": [
+          0.5891173749696463,
+          0.5853015829925425
+        ]
+      },
+      "elapsed_reduction_pct": 18.5198999971671
+    },
+    "graph/snapshots-True": {
+      "before": {
+        "median_s": 0.7248889170004986,
+        "min_s": 0.7101316670305096,
+        "max_s": 0.7324217919958755,
+        "samples": 6,
+        "worker_medians_s": [
+          0.7231412919936702,
+          0.726728874957189
+        ]
+      },
+      "after": {
+        "median_s": 0.5941944585065357,
+        "min_s": 0.5899709169752896,
+        "max_s": 0.5998487080214545,
+        "samples": 6,
+        "worker_medians_s": [
+          0.5968050420051441,
+          0.5931757090147585
+        ]
+      },
+      "elapsed_reduction_pct": 18.029584316830295
+    },
+    "group/1000/partial-False": {
+      "before": {
+        "median_s": 0.0021295204933267087,
+        "min_s": 0.0021042500156909227,
+        "max_s": 0.0021515419939532876,
+        "samples": 6,
+        "worker_medians_s": [
+          0.0021227080142125487,
+          0.002134875045157969
+        ]
+      },
+      "after": {
+        "median_s": 0.0007999580120667815,
+        "min_s": 0.0007780419546179473,
+        "max_s": 0.0008334169979207218,
+        "samples": 6,
+        "worker_medians_s": [
+          0.0008064169669523835,
+          0.0007957500056363642
+        ]
+      },
+      "elapsed_reduction_pct": 62.4348291282655
+    },
+    "group/1000/partial-True": {
+      "before": {
+        "median_s": 0.0013667290040757507,
+        "min_s": 0.0013520829961635172,
+        "max_s": 0.001399042026605457,
+        "samples": 6,
+        "worker_medians_s": [
+          0.0013528750278055668,
+          0.001383167051244527
+        ]
+      },
+      "after": {
+        "median_s": 0.00041737500578165054,
+        "min_s": 0.00041266699554398656,
+        "max_s": 0.000439041992649436,
+        "samples": 6,
+        "worker_medians_s": [
+          0.00042029196629300714,
+          0.00041450001299381256
+        ]
+      },
+      "elapsed_reduction_pct": 69.4617583634365
+    },
+    "group/5000/partial-False": {
+      "before": {
+        "median_s": 0.03743320849025622,
+        "min_s": 0.03648383298423141,
+        "max_s": 0.03794529102742672,
+        "samples": 6,
+        "worker_medians_s": [
+          0.03741216700291261,
+          0.03768908302299678
+        ]
+      },
+      "after": {
+        "median_s": 0.004466708516702056,
+        "min_s": 0.004325042013078928,
+        "max_s": 0.004585874965414405,
+        "samples": 6,
+        "worker_medians_s": [
+          0.004564082948490977,
+          0.0043441669549793005
+        ]
+      },
+      "elapsed_reduction_pct": 88.06752427362797
+    },
+    "group/5000/partial-True": {
+      "before": {
+        "median_s": 0.02693556252052076,
+        "min_s": 0.026881417026743293,
+        "max_s": 0.02794241701485589,
+        "samples": 6,
+        "worker_medians_s": [
+          0.026935167028568685,
+          0.027070000011008233
+        ]
+      },
+      "after": {
+        "median_s": 0.0022750830103177577,
+        "min_s": 0.0022152080200612545,
+        "max_s": 0.002601874992251396,
+        "samples": 6,
+        "worker_medians_s": [
+          0.0023439169744960964,
+          0.0022252080379985273
+        ]
+      },
+      "elapsed_reduction_pct": 91.5536086963675
+    },
+    "group/20000/partial-False": {
+      "before": {
+        "median_s": 0.49974166648462415,
+        "min_s": 0.4952042080112733,
+        "max_s": 0.5061204999801703,
+        "samples": 6,
+        "worker_medians_s": [
+          0.4992458329652436,
+          0.5002375000040047
+        ]
+      },
+      "after": {
+        "median_s": 0.0221876869618427,
+        "min_s": 0.021049375005532056,
+        "max_s": 0.02278645901242271,
+        "samples": 6,
+        "worker_medians_s": [
+          0.02203379198908806,
+          0.022300915967207402
+        ]
+      },
+      "elapsed_reduction_pct": 95.56016869317313
+    },
+    "group/20000/partial-True": {
+      "before": {
+        "median_s": 0.36963889549952,
+        "min_s": 0.36691500002052635,
+        "max_s": 0.3710340000106953,
+        "samples": 6,
+        "worker_medians_s": [
+          0.36749729100847617,
+          0.3702064160024747
+        ]
+      },
+      "after": {
+        "median_s": 0.012272708001546562,
+        "min_s": 0.011776625004131347,
+        "max_s": 0.012834457971621305,
+        "samples": 6,
+        "worker_medians_s": [
+          0.011995667009614408,
+          0.012561207986436784
+        ]
+      },
+      "elapsed_reduction_pct": 96.67981152660855
+    },
+    "single/register-unregister": {
+      "before": {
+        "median_s": 0.11094820845755748,
+        "min_s": 0.11034854099852964,
+        "max_s": 0.11274662503274158,
+        "samples": 6,
+        "worker_medians_s": [
+          0.11095662496518344,
+          0.11093979194993153
+        ]
+      },
+      "after": {
+        "median_s": 0.1152914164995309,
+        "min_s": 0.11239654099335894,
+        "max_s": 0.1179615420405753,
+        "samples": 6,
+        "worker_medians_s": [
+          0.11313075001817197,
+          0.11578637501224875
+        ]
+      },
+      "elapsed_reduction_pct": -3.914626565272461
+    }
+  },
+  "runs": [
+    {
+      "label": "before",
+      "data": {
+        "source_sha256_excluding_version": "d1e492f4d7865dcbf73ddebd4166d0e1a76430ff8aed847fe83ec4174a756421",
+        "scenarios": {
+          "graph/snapshots-False": {
+            "samples_s": [
+              0.7069958329666406,
+              0.7646807080018334,
+              0.7426405000151135
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "graph/snapshots-True": {
+            "samples_s": [
+              0.7266365420073271,
+              0.7231412919936702,
+              0.7101316670305096
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "group/1000/partial-False": {
+            "samples_s": [
+              0.0021227080142125487,
+              0.002130415989086032,
+              0.0021042500156909227
+            ],
+            "registered": 1000,
+            "removed": 1000
+          },
+          "group/1000/partial-True": {
+            "samples_s": [
+              0.0013571669696830213,
+              0.0013520829961635172,
+              0.0013528750278055668
+            ],
+            "registered": 1000,
+            "removed": 500
+          },
+          "group/5000/partial-False": {
+            "samples_s": [
+              0.03741216700291261,
+              0.03745424997759983,
+              0.037383416027296335
+            ],
+            "registered": 5000,
+            "removed": 5000
+          },
+          "group/5000/partial-True": {
+            "samples_s": [
+              0.026935958012472838,
+              0.026881417026743293,
+              0.026935167028568685
+            ],
+            "registered": 5000,
+            "removed": 2500
+          },
+          "group/20000/partial-False": {
+            "samples_s": [
+              0.4983056249911897,
+              0.5061204999801703,
+              0.4992458329652436
+            ],
+            "registered": 20000,
+            "removed": 20000
+          },
+          "group/20000/partial-True": {
+            "samples_s": [
+              0.36691500002052635,
+              0.3710340000106953,
+              0.36749729100847617
+            ],
+            "registered": 20000,
+            "removed": 10000
+          },
+          "single/register-unregister": {
+            "samples_s": [
+              0.11095662496518344,
+              0.11063395801465958,
+              0.11274662503274158
+            ],
+            "pairs": 50000
+          }
+        }
+      }
+    },
+    {
+      "label": "after",
+      "data": {
+        "source_sha256_excluding_version": "8fd17e8f965f21ff0edae68dd330fdadd4008e687ba9a73059a50606532ea55b",
+        "scenarios": {
+          "graph/snapshots-False": {
+            "samples_s": [
+              0.5891173749696463,
+              0.5891604589996859,
+              0.586018166039139
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "graph/snapshots-True": {
+            "samples_s": [
+              0.5899709169752896,
+              0.5968050420051441,
+              0.5998487080214545
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "group/1000/partial-False": {
+            "samples_s": [
+              0.0008334169979207218,
+              0.0008064169669523835,
+              0.0008025830029509962
+            ],
+            "registered": 1000,
+            "removed": 1000
+          },
+          "group/1000/partial-True": {
+            "samples_s": [
+              0.000439041992649436,
+              0.00041983299888670444,
+              0.00042029196629300714
+            ],
+            "registered": 1000,
+            "removed": 500
+          },
+          "group/5000/partial-False": {
+            "samples_s": [
+              0.004585874965414405,
+              0.004564082948490977,
+              0.004526917007751763
+            ],
+            "registered": 5000,
+            "removed": 5000
+          },
+          "group/5000/partial-True": {
+            "samples_s": [
+              0.002601874992251396,
+              0.0023439169744960964,
+              0.002299875020980835
+            ],
+            "registered": 5000,
+            "removed": 2500
+          },
+          "group/20000/partial-False": {
+            "samples_s": [
+              0.022671374958008528,
+              0.02203379198908806,
+              0.021049375005532056
+            ],
+            "registered": 20000,
+            "removed": 20000
+          },
+          "group/20000/partial-True": {
+            "samples_s": [
+              0.011995667009614408,
+              0.012271416024304926,
+              0.011776625004131347
+            ],
+            "registered": 20000,
+            "removed": 10000
+          },
+          "single/register-unregister": {
+            "samples_s": [
+              0.11239654099335894,
+              0.11313075001817197,
+              0.11486595799215138
+            ],
+            "pairs": 50000
+          }
+        }
+      }
+    },
+    {
+      "label": "after",
+      "data": {
+        "source_sha256_excluding_version": "8fd17e8f965f21ff0edae68dd330fdadd4008e687ba9a73059a50606532ea55b",
+        "scenarios": {
+          "graph/snapshots-False": {
+            "samples_s": [
+              0.5863590000080876,
+              0.5853015829925425,
+              0.5842895419918932
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "graph/snapshots-True": {
+            "samples_s": [
+              0.5913929999805987,
+              0.595213207998313,
+              0.5931757090147585
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "group/1000/partial-False": {
+            "samples_s": [
+              0.0007973330211825669,
+              0.0007957500056363642,
+              0.0007780419546179473
+            ],
+            "registered": 1000,
+            "removed": 1000
+          },
+          "group/1000/partial-True": {
+            "samples_s": [
+              0.00041450001299381256,
+              0.00041491701267659664,
+              0.00041266699554398656
+            ],
+            "registered": 1000,
+            "removed": 500
+          },
+          "group/5000/partial-False": {
+            "samples_s": [
+              0.0043441669549793005,
+              0.004406500025652349,
+              0.004325042013078928
+            ],
+            "registered": 5000,
+            "removed": 5000
+          },
+          "group/5000/partial-True": {
+            "samples_s": [
+              0.0022502909996546805,
+              0.0022252080379985273,
+              0.0022152080200612545
+            ],
+            "registered": 5000,
+            "removed": 2500
+          },
+          "group/20000/partial-False": {
+            "samples_s": [
+              0.022300915967207402,
+              0.02278645901242271,
+              0.022074457956478
+            ],
+            "registered": 20000,
+            "removed": 20000
+          },
+          "group/20000/partial-True": {
+            "samples_s": [
+              0.012561207986436784,
+              0.012834457971621305,
+              0.012273999978788197
+            ],
+            "registered": 20000,
+            "removed": 10000
+          },
+          "single/register-unregister": {
+            "samples_s": [
+              0.1179615420405753,
+              0.11578637501224875,
+              0.11571687500691041
+            ],
+            "pairs": 50000
+          }
+        }
+      }
+    },
+    {
+      "label": "before",
+      "data": {
+        "source_sha256_excluding_version": "d1e492f4d7865dcbf73ddebd4166d0e1a76430ff8aed847fe83ec4174a756421",
+        "scenarios": {
+          "graph/snapshots-False": {
+            "samples_s": [
+              0.7239628749666736,
+              0.7148880420136265,
+              0.7147695409948938
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "graph/snapshots-True": {
+            "samples_s": [
+              0.7324217919958755,
+              0.726728874957189,
+              0.72141883301083
+            ],
+            "invocations": 1000,
+            "nodes_per_invocation": 8
+          },
+          "group/1000/partial-False": {
+            "samples_s": [
+              0.0021515419939532876,
+              0.0021286249975673854,
+              0.002134875045157969
+            ],
+            "registered": 1000,
+            "removed": 1000
+          },
+          "group/1000/partial-True": {
+            "samples_s": [
+              0.0013762910384684801,
+              0.001399042026605457,
+              0.001383167051244527
+            ],
+            "registered": 1000,
+            "removed": 500
+          },
+          "group/5000/partial-False": {
+            "samples_s": [
+              0.03648383298423141,
+              0.03794529102742672,
+              0.03768908302299678
+            ],
+            "registered": 5000,
+            "removed": 5000
+          },
+          "group/5000/partial-True": {
+            "samples_s": [
+              0.027070000011008233,
+              0.02690583298681304,
+              0.02794241701485589
+            ],
+            "registered": 5000,
+            "removed": 2500
+          },
+          "group/20000/partial-False": {
+            "samples_s": [
+              0.4952042080112733,
+              0.5002375000040047,
+              0.5006429579807445
+            ],
+            "registered": 20000,
+            "removed": 20000
+          },
+          "group/20000/partial-True": {
+            "samples_s": [
+              0.3706337090115994,
+              0.3690713749965653,
+              0.3702064160024747
+            ],
+            "registered": 20000,
+            "removed": 10000
+          },
+          "single/register-unregister": {
+            "samples_s": [
+              0.11147308303043246,
+              0.11034854099852964,
+              0.11093979194993153
+            ],
+            "pairs": 50000
+          }
+        }
+      }
+    }
+  ],
+  "timing": "Graph: 1000 sequential invocations including result assertions; group: removal only; single: 50000 registration/removal pairs. Construction and GC excluded."
+}

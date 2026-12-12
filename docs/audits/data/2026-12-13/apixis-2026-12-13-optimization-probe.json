@@ -1,0 +1,157 @@
+{
+  "python": "3.12.12",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "source_sha256_excluding_version": "d1e492f4d7865dcbf73ddebd4166d0e1a76430ff8aed847fe83ec4174a756421",
+  "driver_sha256": "14d46bd1fb4cb4c9928f694c6290f779af5905bc2ece29e4b3b46e33990bbfd3",
+  "gather": {
+    "snapshots=False/original": {
+      "samples_s": [
+        0.7136214170022868,
+        0.6999225829495117,
+        0.7056343330186792,
+        0.7033270000247285
+      ],
+      "median_s": 0.7044806665217038
+    },
+    "snapshots=False/direct": {
+      "samples_s": [
+        0.581420167000033,
+        0.5838135000085458,
+        0.5831148750148714,
+        0.5852594169555232
+      ],
+      "median_s": 0.5834641875117086
+    },
+    "snapshots=True/original": {
+      "samples_s": [
+        0.7126558330492117,
+        0.7059915830031969,
+        0.7083983750198968,
+        0.7136242500273511
+      ],
+      "median_s": 0.7105271040345542
+    },
+    "snapshots=True/direct": {
+      "samples_s": [
+        0.592909500002861,
+        0.5949107080232352,
+        0.5932014580466785,
+        0.5914530000300147
+      ],
+      "median_s": 0.5930554790247697
+    }
+  },
+  "namespace": [
+    {
+      "graphs": 1,
+      "lookup_median_us": 0.11598415963817388,
+      "decompose_s": 1.0541989468038082e-05
+    },
+    {
+      "graphs": 100,
+      "lookup_median_us": 2.427542000077665,
+      "decompose_s": 0.00026904098922386765
+    },
+    {
+      "graphs": 1000,
+      "lookup_median_us": 30.22662497824058,
+      "decompose_s": 0.008854291983880103
+    },
+    {
+      "graphs": 5000,
+      "lookup_median_us": 131.49599998723716,
+      "decompose_s": 0.17896270897472277
+    }
+  ],
+  "waiter_churn": [
+    {
+      "cached_names": 0,
+      "kind": "exact",
+      "pairs": 50,
+      "median_ms": 0.19616703502833843
+    },
+    {
+      "cached_names": 0,
+      "kind": "glob",
+      "pairs": 50,
+      "median_ms": 0.19379204604774714
+    },
+    {
+      "cached_names": 1024,
+      "kind": "exact",
+      "pairs": 50,
+      "median_ms": 0.21858303807675838
+    },
+    {
+      "cached_names": 1024,
+      "kind": "glob",
+      "pairs": 50,
+      "median_ms": 24.389584024902433
+    },
+    {
+      "cached_names": 8192,
+      "kind": "exact",
+      "pairs": 50,
+      "median_ms": 0.2277079620398581
+    },
+    {
+      "cached_names": 8192,
+      "kind": "glob",
+      "pairs": 50,
+      "median_ms": 200.16416703583673
+    }
+  ],
+  "empty_waiter_cache": {
+    "get_calls_without_waiters": 0,
+    "retained_empty_waiter_chains": 0
+  },
+  "partial_payload": [
+    {
+      "outcome": "explicit_close",
+      "terminal": true,
+      "payload_retained_with_waiter": true,
+      "payload_retained_after_deleting_waiter": false
+    },
+    {
+      "outcome": "timeout",
+      "terminal": true,
+      "payload_retained_with_waiter": true,
+      "payload_retained_after_deleting_waiter": false
+    },
+    {
+      "outcome": "core_close",
+      "terminal": true,
+      "payload_retained_with_waiter": true,
+      "payload_retained_after_deleting_waiter": false
+    }
+  ],
+  "group_removal": [
+    {
+      "handlers": 1000,
+      "samples_s": [
+        0.0021065420005470514,
+        0.0020336669986136258,
+        0.0020628749625757337
+      ],
+      "median_s": 0.0020628749625757337
+    },
+    {
+      "handlers": 5000,
+      "samples_s": [
+        0.03601570799946785,
+        0.035999958985485137,
+        0.03616295801475644
+      ],
+      "median_s": 0.03601570799946785
+    },
+    {
+      "handlers": 20000,
+      "samples_s": [
+        0.4912330000079237,
+        0.5002303329529241,
+        0.5022647089790553
+      ],
+      "median_s": 0.5002303329529241
+    }
+  ]
+}

@@ -13,6 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -27,24 +28,28 @@ jobs:
       - name: Run Ruff
         run: uv run --no-sync ruff check .
       - name: Run tests
-        run: uv run --no-sync pytest
+        timeout-minutes: 10
+        run: uv run --no-sync pytest -o faulthandler_timeout=60
       - name: Check graph performance workloads at a small scale
+        timeout-minutes: 5
         run: >-
-          uv run --no-sync pytest tests/performance --run-performance
+          uv run --no-sync pytest -o faulthandler_timeout=60 tests/performance --run-performance
           --graph-count 32 --graph-nodes 8 --graph-repeats 1
       - name: Build wheel and source distribution
         run: uv run --no-sync python -m build
       - name: Check distribution metadata
         run: uv run --no-sync python -m twine check --strict dist/*
       - name: Test installed wheel outside the checkout
+        timeout-minutes: 10
         shell: bash
         run: |
           uv venv --python '${{ matrix.python-version }}' .package-venv
           wheels=(dist/*.whl)
           uv pip install --python .package-venv/bin/python "${wheels[0]}[dev]"
           .package-venv/bin/python -I scripts/smoke_test.py
-          .package-venv/bin/python -I -m pytest
+          .package-venv/bin/python -I -m pytest -o faulthandler_timeout=60
       - name: Test installation from the source distribution
+        timeout-minutes: 5
         shell: bash
         run: |
           uv pip install --python .package-venv/bin/python --reinstall-package apixis dist/*.tar.gz

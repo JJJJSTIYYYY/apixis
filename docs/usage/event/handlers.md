@@ -209,6 +209,8 @@ handler 的 group 默认为 `"global"`，必须是非空字符串。名称在整
 
 `unsubscribe(name)` 与 `unsubscribe(group=...)` 二选一；分组名精确匹配、区分大小写，不解释通配符。默认忽略不存在的名称或组，`missing_ok=False` 时抛出 `EventHandlerNotRegisteredError`。注销清理关联索引和链缓存，已出队事件保留捕获的 handler 引用。
 
+按组注销同步移除调用时的全部组成员，随后才通知应用日志回调；日志回调中新注册的处理器不会被本次操作移除。
+
 等待器的临时监听也在默认 `"global"` 组。`unsubscribe(group="global")` 会一并移除这些监听，但不会主动结束等待结果；仍未完成的等待可能继续挂起，直到固定超时、主动取消或 core 关闭。应用宜为业务 handler 指定独立组，只按该组清理。已经出队捕获的临时监听仍适用于其原事件。
 
 ## 对象订阅

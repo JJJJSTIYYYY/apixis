@@ -10,8 +10,15 @@ from apixis import (
     EventHandlerAlreadyRegisteredError,
     EventHandlerNotRegisteredError,
     EventType,
+    EventWaiter,
+    Logger,
     get_handler_meta,
+    handle,
+    handles,
+    is_registered,
     subscribe,
+    subscriber,
+    unhandle,
     unsubscribe,
 )
 from apixis.core.event.base.handler import ApixEventHandler
@@ -240,3 +247,82 @@ async def test_group_removal_preserves_captured_dispatch_and_expires_matching_ca
     await loop._dispatch_event(event, captured)
     for instance in captured:
         instance._core_func.assert_awaited_once_with(event)
+
+
+def test_batch_group_removal_preserves_partial_buckets_and_relative_insertion(registry):
+    expected = []
+    for priority in (10, 5, 1):
+        for label, group in (("before", "keep"), ("first", "batch"),
+                             ("second", "batch"), ("after", "keep")):
+            name = f"{label}.{priority}"
+            handler(name, group=group).register("event", priority=priority)
+            if group == "keep":
+                expected.append(name)
+    handler("whole.bucket", group="batch").register("event", priority=20)
+    captured = registry.get_handlers_for_event("event")
+    captured_names = [entry._name for entry in captured]
+
+    unsubscribe(group="batch")
+
+    assert registry.get_handlers_chain_for_event("event") == expected
+    assert [entry._name for entry in captured] == captured_names
+    handler("appended", group="keep").register("event", priority=5)
+    handler("inserted", group="keep").register(
+        "event", between_handlers=("before.5", "after.5"),
+    )
+    assert registry.get_handlers_chain_for_event("event") == [
+        "before.10", "after.10", "before.5", "inserted", "after.5", "appended",
+        "before.1", "after.1",
+    ]
+
+
+async def test_batch_group_removal_releases_subscriber_ownership_and_preserves_waiter_lifecycle(registry):
+    @subscriber
+    class Worker:
+        @handles("event")
+        async def first(self, event):
+            pass
+
+        @handles("later")
+        async def second(self, event):
+            pass
+
+    worker = Worker()
+    waiter = EventWaiter(["event", "later"])
+    handler("ordinary").register("event")
+    retained = handler("retained", group="keep").register("event")
+
+    unsubscribe(group="global")
+
+    assert registry.get_handlers_for_event("event") == [retained]
+    assert not is_registered(worker.first)
+    assert not is_registered(worker.second)
+    with pytest.raises(EventHandlerNotRegisteredError):
+        unhandle(worker, missing_ok=False)
+    assert waiter.active
+    await registry.cancel_waiters()
+    assert await waiter.wait() is None
+    handle(worker)
+    assert is_registered(worker.first)
+    assert is_registered(worker.second)
+
+
+def test_batch_group_logging_observes_complete_removal_and_preserves_replacements(registry, monkeypatch):
+    for name in ("first", "second"):
+        handler(name, group="batch").register("event")
+    replacements = []
+
+    def log(message):
+        if message.startswith("Unregistered handler") and not replacements:
+            assert get_handler_meta("first") is None
+            assert get_handler_meta("second") is None
+            replacements.append(handler("first", group="batch").register("replacement"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Logger, "_debug", log)
+        unsubscribe(group="batch")
+
+    assert registry.get_handlers_for_event("event") == []
+    assert registry.get_handlers_for_event("replacement") == replacements
+    unsubscribe(group="batch")
+    assert not registry.registry

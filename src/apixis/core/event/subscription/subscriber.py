@@ -338,8 +338,10 @@ def unsubscribe(
     """Remove one handler by name or all handlers in an exact group.
 
     Supply exactly one of ``handler_name`` and ``group``. Group removal uses
-    the group index without scanning the handler registry. Unknown names or
-    groups are ignored unless ``missing_ok=False``.
+    the group index and compacts affected priority buckets in a batch, without
+    scanning the handler registry. The selected registrations are all removed
+    before application logging callbacks run. Unknown names or groups are
+    ignored unless ``missing_ok=False``.
     Already dequeued events retain their captured handler references.
 
     Removal is synchronous on the shared runtime.

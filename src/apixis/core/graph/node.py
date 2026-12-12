@@ -92,12 +92,20 @@ class BaseNode(ABC):
     ) -> list[_TaskResult]:
         """Wait for concurrent tasks and preserve their declaration order.
 
-        ``asyncio.gather`` returns results in the order of its input tasks,
-        independently of completion order. If one task fails or the caller is
-        cancelled, every unfinished sibling is cancelled and awaited before
-        the original exception is propagated.
+        A single task is awaited directly; multiple tasks use ``asyncio.gather``
+        to preserve input order independently of completion order. Cancellation
+        of the caller still propagates if a single task suppresses it. If one
+        task fails or the caller is cancelled, every unfinished sibling is
+        cancelled and awaited before the original exception is propagated.
         """
         try:
+            if len(tasks) == 1:
+                caller = asyncio.current_task()
+                cancellations = caller.cancelling()
+                result = await tasks[0]
+                if caller.cancelling() > cancellations:
+                    raise asyncio.CancelledError
+                return [result]
             return await asyncio.gather(*tasks)
         except BaseException:
             for task in tasks:

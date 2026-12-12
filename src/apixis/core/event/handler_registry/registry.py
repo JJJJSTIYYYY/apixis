@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -36,8 +36,8 @@ class SubscriberRecord:
 class ApixHandlerRegistry:
     """Index current subscriptions and cache bounded event-specific chains.
 
-    ``priority_buckets`` determines dispatch order. Missing cache keys and
-    ``None`` require rebuilding; an empty list is a valid cached result.
+    ``priority_buckets`` determines dispatch order. Missing cache entries
+    require rebuilding; an empty list is a valid cached result.
     Registration changes invalidate affected entries without modifying lists
     already held by dispatch tasks. The consumer captures handler references
     in this order at dequeue, before waiting for dispatch capacity.
@@ -51,7 +51,7 @@ class ApixHandlerRegistry:
 
     registry: dict[str, ApixEventHandler]
     priority_buckets: dict[float, list[str]]
-    cached_chain: OrderedDict[str, list[str] | None]
+    cached_chain: OrderedDict[str, list[str]]
 
     def __init__(
         self, event_registry: ApixEventRegistry, *, cache_size: int = 8192,
@@ -197,9 +197,10 @@ class ApixHandlerRegistry:
         try:
             yield record
         except BaseException:
-            for handler in tuple(record.handlers.values()):
-                if self.registry.get(handler._name) is handler:
-                    self._remove_handler_record(handler)
+            self._remove_handler_records([
+                handler for handler in record.handlers.values()
+                if self.registry.get(handler._name) is handler
+            ])
             raise
 
     def get_declared_handler_name(
@@ -586,34 +587,69 @@ class ApixHandlerRegistry:
                     f"Handler `{handler_name}` not registered."
                 )
             return
-        self._remove_handler_record(handler)
+        self._remove_handler_records((handler,))
         Logger.debug(f"Unregistered handler {handler_name}.")
 
-    def _remove_handler_record(self, handler: ApixEventHandler) -> None:
-        """Remove one current entry and all indexes without notifying application code."""
-        handler_name = handler._name
-        if handler_name in self._waiter_cache:
-            self._waiter_cache.unindex_handler(handler)
+    def _remove_handler_records(self, handlers: Sequence[ApixEventHandler]) -> None:
+        """Remove current entries and ownership without notifying application code.
+
+        Batch removal compacts each affected priority bucket once. Single
+        removal retains the local append/removal path. Existing captured chains
+        remain intact; routing caches are invalidated by the removed handlers.
+        """
+        if len(handlers) == 1:
+            name = handlers[0]._name
+            if name not in self._waiter_cache:
+                self._remove_handler_from_priority_bucket(name)
         else:
-            self._invalidate_matching_chains(handler)
-            self._unindex_handler_patterns(handler_name)
-            self._remove_handler_from_priority_bucket(handler_name)
-        group = self._handler_groups.pop(handler_name)
-        members = self._group_handlers[group]
-        members.remove(handler_name)
-        if not members:
-            del self._group_handlers[group]
-        del self.registry[handler_name]
-        ownership = self._handler_subscribers.pop(handler_name, None)
-        if ownership is not None:
-            instance_id, function = ownership
-            record = self._subscribers[instance_id]
-            del record.handlers[function]
-            if not record.handlers:
-                del self._subscribers[instance_id]
+            removed_by_priority: dict[float, set[str]] = defaultdict(set)
+            for handler in handlers:
+                name = handler._name
+                if name not in self._waiter_cache:
+                    priority = -self._handler_order.pop(name)[0]
+                    removed_by_priority[priority].add(name)
+            for priority, removed in removed_by_priority.items():
+                bucket = self.priority_buckets[priority]
+                if len(removed) == len(bucket):
+                    del self.priority_buckets[priority]
+                    del self._bucket_next_order[priority]
+                elif len(removed) == 1:
+                    name = next(iter(removed))
+                    if bucket[-1] == name:
+                        bucket.pop()
+                    else:
+                        bucket.remove(name)
+                else:
+                    bucket[:] = [name for name in bucket if name not in removed]
+
+        for handler in handlers:
+            handler_name = handler._name
+            if handler_name in self._waiter_cache:
+                self._waiter_cache.unindex_handler(handler)
+            else:
+                self._invalidate_matching_chains(handler)
+                self._unindex_handler_patterns(handler_name)
+            group = self._handler_groups.pop(handler_name)
+            members = self._group_handlers[group]
+            members.remove(handler_name)
+            if not members:
+                del self._group_handlers[group]
+            del self.registry[handler_name]
+            ownership = self._handler_subscribers.pop(handler_name, None)
+            if ownership is not None:
+                instance_id, function = ownership
+                record = self._subscribers[instance_id]
+                del record.handlers[function]
+                if not record.handlers:
+                    del self._subscribers[instance_id]
 
     def unregister_group(self, group: str, *, missing_ok: bool = False) -> None:
-        """Remove indexed group members, preserving already captured chains."""
+        """Remove the current group as a batch, preserving captured chains.
+
+        Priority buckets are compacted once per affected bucket. All selected
+        registrations are removed before application logging runs, so logging
+        callbacks observe completed removal and can register replacements.
+        """
         validate_non_empty_string(group, "Handler group")
         members = self._group_handlers.get(group)
         if not members:
@@ -622,8 +658,10 @@ class ApixHandlerRegistry:
                     f"Group `{group}` has no registered handlers."
                 )
             return
-        for handler_name in tuple(members):
-            self.unregister_handler(handler_name)
+        handlers = tuple(self.registry[name] for name in members)
+        self._remove_handler_records(handlers)
+        for handler in handlers:
+            Logger.debug(f"Unregistered handler {handler._name}.")
 
     def get_handler(self, handler_name: str) -> ApixEventHandler | None:
         """Return a handler entry by name, or ``None`` when it is unknown."""

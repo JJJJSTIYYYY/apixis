@@ -32,6 +32,8 @@ uv run --no-sync pytest tests/integration/graph
 
 默认不收集性能测试，原有规模正确性测试仍参与默认测试。CI 在默认测试后额外运行十三组性能 workload 的小规模版本，验证测试本身能执行和清理，不设与硬件绑定的速度阈值。
 
+CI 的整个测试 job 限时 30 分钟，默认测试与安装后测试步骤各限时 10 分钟，性能冒烟与源码包安装冒烟步骤各限时 5 分钟。pytest 使用 `faulthandler_timeout=60`，测试阶段持续 60 秒未结束时输出线程堆栈；终止超时任务由 CI 的步骤和 job 期限负责。
+
 背压边界回归位于 `tests/integration/event/test_backpressure_boundaries.py`，使用实际前台容量 `1/2/3` 与队列容量 `1/2/3` 的九种交叉组合，检查满队列、嵌套并行图、请求响应、取消、重启以及许可归还。测试有异步 deadline；排查死锁时应另加进程级 watchdog，避免取消清理本身阻塞测试退出。
 
 等待器回归覆盖单 Future 固定期限、无读取者时的终态清理、predicate、取消传播及清理先于许可恢复。graph 压力测试中的直接等待和终态重读沿用同一语义。
