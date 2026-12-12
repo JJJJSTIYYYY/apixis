@@ -33,6 +33,7 @@ def test_event_implementation_is_absent_from_application_facades(module_name):
         assert not hasattr(module, name)
     for name in ("create_core", "get_core", "start_core", "stop_core", "close_core",
                  "post_event", "post_and_wait", "subscribe", "unsubscribe",
+                 "handles", "subscriber", "handle", "unhandle",
                  "get_handler_meta", "get_event_runtime_status", "expect_event", "wait_event"):
         assert name in module.__all__ and callable(getattr(module, name))
 

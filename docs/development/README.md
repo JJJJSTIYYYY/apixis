@@ -20,7 +20,7 @@
 | core | event registry、pipe、handler registry、event loop，协调生命周期和关闭完成通知 |
 | event pipe | 本地有界队列、发布准入及等待入队的任务；保留载荷对象引用 |
 | event loop | 一个消费者、已出队待派发事件、前台派发与后台任务、前台许可 |
-| handler registry | 注册项、分组、匹配索引、普通链缓存、等待监听缓存和 waiter 归属 |
+| handler registry | 注册项、分组、匹配索引、普通链缓存、自动订阅对象归属、等待监听缓存和 waiter 归属 |
 | EventWaiter | 一次收集的 Future、固定期限、predicate 和终态时的注销请求 |
 | NodeGraph | 编译后的节点绑定、namespace、图订阅、活跃 context 和所属 core 的引用 |
 | GraphContext | 一次执行的状态、完成 Future、流写入器及有限条快照 |

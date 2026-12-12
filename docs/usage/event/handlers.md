@@ -2,6 +2,8 @@
 
 处理器通过 `subscribe()` 注册，在事件名称匹配时执行。先创建 core，再定义订阅；普通业务函数和通知回调均须在调用后返回 awaitable，通常直接使用 `async def`。
 
+实例方法也可通过 `@handles(...)` 声明，在 `@subscriber` 类初始化完成后自动注册，见[对象订阅](#对象订阅)。
+
 ## `@subscribe(...)`
 
 ```text
@@ -199,6 +201,8 @@ unsubscribe(group="workers")
 | `is_registered(name)` | 该名称当前是否已注册 |
 | `get_unmatched_subscriptions(name)` | 该 handler 尚未匹配任何已观察事件名的订阅模式；未知名称抛出 `EventHandlerNotRegisteredError` |
 
+以上三项查询也接受自动登记的绑定方法，例如 `get_handler_meta(worker.process)`，无需知道生成的内部名称。方法引用只定位当前 core 中的自动登记，不匹配同方法的手工 `subscribe()` 登记。方法未登记或已注销时，元数据查询返回 `None`、注册检查返回 `False`、未匹配查询抛出 `EventHandlerNotRegisteredError`；未绑定函数及绑定类方法抛出 `TypeError`。
+
 修改元数据快照不会修改路由。未匹配查询根据 core 已观察的非 `TRANSIENT` 事件名称计算，并考虑该 handler 的排除过滤；未消费的事件和临时事件不提供历史匹配依据。该查询用于检查订阅覆盖情况，不代表 handler 业务函数是否已经执行。
 
 handler 的 group 默认为 `"global"`，必须是非空字符串。名称在整个 registry 中唯一，组名不参与名称去重。变更分组时，使用同名 subscribe 并指定新的 group。
@@ -206,5 +210,233 @@ handler 的 group 默认为 `"global"`，必须是非空字符串。名称在整
 `unsubscribe(name)` 与 `unsubscribe(group=...)` 二选一；分组名精确匹配、区分大小写，不解释通配符。默认忽略不存在的名称或组，`missing_ok=False` 时抛出 `EventHandlerNotRegisteredError`。注销清理关联索引和链缓存，已出队事件保留捕获的 handler 引用。
 
 等待器的临时监听也在默认 `"global"` 组。`unsubscribe(group="global")` 会一并移除这些监听，但不会主动结束等待结果；仍未完成的等待可能继续挂起，直到固定超时、主动取消或 core 关闭。应用宜为业务 handler 指定独立组，只按该组清理。已经出队捕获的临时监听仍适用于其原事件。
+
+## 对象订阅
+
+`handles` 只声明订阅，不包装原方法，也不访问 core。`subscriber` 包装类的 `__init__`，在完整初始化正常返回后，将声明的方法绑定到该对象并同步注册。类可以在创建 core 之前定义；构造需要自动注册的对象前，必须先调用 `create_core()`。
+
+以下完整示例可保存为 Python 文件运行：
+
+```python
+import asyncio
+
+from apixis import (
+    close_core, create_core, handle, handles, post_and_wait,
+    start_core, subscriber, unhandle,
+)
+
+
+@subscriber
+class Worker:
+    def __init__(self):
+        self.processed = 0
+
+    @handles("job.ready", "job.retry", group="workers")
+    async def handle(self, event):
+        self.processed += 1
+
+    @handles("job.saved", group="workers")
+    async def persist(self, event):
+        self.processed += 1
+
+
+async def main():
+    create_core()
+    try:
+        first, second = Worker(), Worker()
+        await start_core()
+        await post_and_wait(event_name="job.ready")
+        assert (first.processed, second.processed) == (1, 1)
+
+        unhandle(first.handle)  # 同时取消该方法的 ready 和 retry 订阅。
+        unhandle(first)         # 取消 first 剩余的方法，不影响 second。
+        await post_and_wait(event_name="job.saved")
+        assert (first.processed, second.processed) == (1, 2)
+
+        handle(first)  # 复用同一对象，不重新运行 __init__。
+        await post_and_wait(event_name="job.ready")
+        assert (first.processed, second.processed) == (2, 3)
+    finally:
+        await close_core()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+### 声明参数与初始化
+
+`handles(*event_names, ...)` 支持 `subscribe()` 的排序、过滤、执行、分组及四种通知回调选项；不提供 `name` 和 `exist_ok`。每个对象本次登记生成一个 `uuid4().hex` 前缀，方法的内部名称为 `<前缀>.<方法名>`，注册固定采用 `exist_ok=False`。对象无需提供 `name`、`__name__` 或可写私有属性，不可哈希对象和 `__slots__` 对象也可使用。
+
+事件和过滤模式在声明时保存为独立元组，之后修改原列表不会改变订阅。每个普通 `async def` 实例方法只允许一份声明，一份声明可包含多个事件模式。重复 `handles` 声明或同一类重复应用 `subscriber` 抛出 `ValueError`；同步方法，以及与 `staticmethod`、`classmethod`、`property` 的叠加，抛出 `TypeError`。
+
+`__init__` 失败时不开始登记。任一登记失败时，撤销本次已安装的全部自动登记，再抛出原异常；只有初始化和全部登记均成功，构造调用才返回对象。排序、事件模式、分组等参数仍遵循 `subscribe()` 的校验规则。构造前未创建 core 抛出 `RuntimeError`，关闭已开始时抛出 `CoreClosedError`。后续 `await obj.start()` 等异步资源启动由应用安排，不包含在此完成条件中。
+
+### 与 dataclass 组合
+
+`@subscriber` 必须放在 `@dataclass(...)` 上方，使 dataclass 先生成初始化方法，再应用自动登记。支持 `slots=True` 和 `frozen=True`；自动登记发生在生成的初始化方法及 `__post_init__()` 正常结束后。装饰顺序由调用者保证。
+
+以下类定义片段不需要提前创建 core，构造对象前仍需 `create_core()`：
+
+```python
+from dataclasses import dataclass
+
+from apixis import handles, subscriber
+
+
+@subscriber
+@dataclass(slots=True)
+class Worker:
+    label: str
+
+    @handles("job.ready")
+    async def process(self, event):
+        print(self.label, event.context)
+```
+
+### 类继承
+
+每个需要自动订阅的具体类都必须标记 `@subscriber`。父子类均标记时，父类初始化结束不会提前注册，子类完整初始化结束后才注册一次。未标记的子类不自动注册，即使它继承了父类的 `__init__`。只提供方法声明、不需要直接实例化订阅的父类可以省略 `@subscriber`。
+
+有效声明遵循 Python 的方法查找顺序。子类同名覆盖未标记 `handles` 时，不沿用父类声明；同一函数通过多个有效属性名作为方法别名时只登记一次。
+
+下面的完整示例依次展示继承处理方法、取消继承订阅、重新声明事件模式，以及未装饰子类的行为：
+
+```python
+import asyncio
+
+from apixis import (
+    close_core, create_core, handles, post_and_wait,
+    start_core, subscriber, unhandle,
+)
+
+
+@subscriber
+class BaseWorker:
+    def __init__(self):
+        self.label = "base"
+        self.seen = []
+
+    @handles("job.ready")
+    async def handle(self, event):
+        self.seen.append(f"{self.label}:ready")
+
+    @handles("job.saved")
+    async def persist(self, event):
+        self.seen.append(f"{self.label}:saved")
+
+
+@subscriber
+class Worker(BaseWorker):
+    def __init__(self):
+        super().__init__()
+        self.label = "worker"  # 完成这里的初始化后，才登记有效方法。
+
+    # handle 未覆盖，继承 job.ready 订阅。
+    # persist 覆盖后不加 handles，取消继承的 job.saved 订阅。
+    async def persist(self, event):
+        self.seen.append("manual save")
+
+
+@subscriber
+class RetryWorker(Worker):
+    # 继承 __init__ 的具体类也要标记 subscriber。
+    # 新声明替代父类 handle 的 job.ready 订阅。
+    @handles("job.retry")
+    async def handle(self, event):
+        self.seen.append(f"{self.label}:retry")
+
+
+class UndecoratedWorker(BaseWorker):
+    pass  # 继承方法及初始化，但不自动订阅。
+
+
+async def main():
+    create_core()
+    try:
+        await start_core()
+
+        worker = Worker()
+        await post_and_wait(event_name="job.ready")
+        await post_and_wait(event_name="job.saved")
+        assert worker.seen == ["worker:ready"]
+        unhandle(worker)  # 按子类对象注销，也会移除继承的处理器。
+
+        retry = RetryWorker()
+        await post_and_wait(event_name="job.ready")
+        await post_and_wait(event_name="job.retry")
+        assert retry.seen == ["worker:retry"]
+        unhandle(retry)
+
+        undecorated = UndecoratedWorker()
+        await post_and_wait(event_name="job.ready")
+        assert undecorated.seen == []
+    finally:
+        await close_core()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+### 方法排序与通知
+
+`handles` 的 `between_handlers` 两端除字符串和 `None` 外，还支持当前对象的方法函数及其他对象已自动登记的绑定方法。字符串仍表示普通订阅的完整名称。当前对象的方法依赖会先登记，不要求按类中定义顺序注册；缺失引用抛出 `EventHandlerNotRegisteredError`，循环依赖抛出 `ValueError`。
+
+以下类定义片段在 core 创建前也可执行：
+
+```python
+from apixis import handles, subscriber
+
+
+@subscriber
+class Worker:
+    async def on_error(self, event, error):
+        print(event.event_name, error)
+
+    @handles("job.ready", on_error=on_error)
+    async def validate(self, event):
+        ...
+
+    @handles("job.ready", between_handlers=(validate, None))
+    async def persist(self, event):
+        ...
+```
+
+通知配置引用类中的有效普通方法函数时，在初始化后取得对应绑定方法；外部独立函数和已绑定回调保持原样，不根据参数是否叫 `self` 判断。
+
+普通 `subscribe()` 的排序边界也接受已经自动登记的绑定方法，可让函数处理器插入对象方法的处理链。下面的片段假定 core 已创建，且 `worker` 是上例中含有 `validate` 方法的已登记对象：
+
+```python
+from apixis import get_handler_meta, is_registered, subscribe
+
+assert is_registered(worker.validate)
+meta = get_handler_meta(worker.validate)
+print(meta["name"])  # 需要按名称操作时，从公开元数据取得完整名称。
+
+
+@subscribe("job.ready", between_handlers=(worker.validate, None))
+async def audit(event):
+    print("validation finished", event.event_name)
+```
+
+边界在应用 `subscribe()` 装饰器时解析，必须仍有当前 core 中的自动登记；缺失时抛出 `EventHandlerNotRegisteredError`。字符串边界继续定位完整注册名称，绑定类方法抛出 `TypeError`。相对插入只决定之后捕获的处理链顺序，不会在边界方法注销或重新登记后自动移动已有处理器。
+
+### 按对象或方法注销
+
+`unhandle(target, *, missing_ok=True)` 只移除当前 core 中的自动登记：
+
+| `target` | 移除范围 |
+| --- | --- |
+| `obj.method` | 该对象对应方法声明的全部事件模式 |
+| `obj` | 该对象剩余的全部自动处理器 |
+
+每次重新读取 `obj.method` 都能定位相同登记。未绑定的 `Worker.handle` 或绑定类方法不能指定实例，抛出 `TypeError`。默认忽略不存在的登记；`missing_ok=False` 且没有有效自动登记时抛出 `EventHandlerNotRegisteredError`。手工 `subscribe()` 注册的同一个绑定方法不在移除范围内。
+
+按名 `unsubscribe(name)`、按组 `unsubscribe(group=...)` 和同名替换也会清理自动登记的归属；旧对象之后的 `unhandle()` 不会移除替换进来的处理器。移除对象最后一项自动登记或关闭 core 时，框架释放额外持有的对象记录。已出队事件仍保留原处理器引用，可能继续执行并继续持有对象，直到相关任务结束。
+
+`unhandle()` 不调用业务资源清理，也不重新运行初始化。全部移除后，用 `handle(obj)` 将同一对象的全部声明重新登记到当前 core，无需重建对象或重跑 `__init__`；新登记使用新前缀。关闭旧 core 并调用 `create_core()` 创建新 core 后，也可以通过 `handle(obj)` 复用对象。
+
+`handle(obj)` 要求对象的具体类带有 `@subscriber`，否则抛出 `TypeError`。只要对象仍有自动登记，重复 `handle(obj)` 或重复初始化均不新增处理器，也不补回单独注销的方法；要重建整组登记，先 `unhandle(obj)` 再 `handle(obj)`。重新登记仍校验边界，失败会撤销本次已装入的全部处理器并保留原异常。异步资源启动和停止由应用安排，`handle()` 不调用业务生命周期方法。
 
 [事件 API](./README.md) · [生命周期](../lifecycle.md) · [接口概览](../README.md)

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
+from types import FunctionType
 from typing import Literal
+from uuid import uuid4
 
 from apixis.core.event.base.handler import ApixEventHandler
 from apixis.core.event.event_registry import ApixEventRegistry
@@ -18,6 +22,15 @@ from apixis.core.utils.exception import (
     EventHandlerAlreadyRegisteredError,
     EventHandlerNotRegisteredError,
 )
+
+
+@dataclass(slots=True)
+class SubscriberRecord:
+    """One object's current automatic registrations, owned by this registry."""
+
+    instance: object
+    prefix: str
+    handlers: dict[FunctionType, ApixEventHandler] = field(default_factory=dict)
 
 
 class ApixHandlerRegistry:
@@ -55,6 +68,8 @@ class ApixHandlerRegistry:
         # Snapshot membership so re-registering a mutated instance also removes
         # its previous group entry without scanning unrelated groups.
         self._handler_groups: dict[str, str] = {}
+        self._subscribers: dict[int, SubscriberRecord] = {}
+        self._handler_subscribers: dict[str, tuple[int, FunctionType]] = {}
         # Sort keys use the actual bucket priority, including relative insertions
         # whose _priority is None. Removal leaves ordinals intact.
         self._handler_order: dict[str, tuple[float, int]] = {}
@@ -149,6 +164,8 @@ class ApixHandlerRegistry:
         self._glob_subscriptions.clear()
         self._group_handlers.clear()
         self._handler_groups.clear()
+        self._subscribers.clear()
+        self._handler_subscribers.clear()
         self._handler_order.clear()
         self._bucket_next_order.clear()
         self._register_order = 0
@@ -156,6 +173,67 @@ class ApixHandlerRegistry:
 
     def __contains__(self, item):
         return item in self.registry
+
+    def _get_subscriber_record(self, instance: object) -> SubscriberRecord | None:
+        """Find automatic registrations by identity, without hashing the object."""
+        record = self._subscribers.get(id(instance))
+        return record if record is not None and record.instance is instance else None
+
+    @contextmanager
+    def subscriber_registration(
+        self, instance: object,
+    ) -> Iterator[SubscriberRecord | None]:
+        """Own one automatic registration attempt and roll it back on failure.
+
+        Yield None when this object already has automatic registrations. New
+        records enter the indexes with their first installed handler. Rollback
+        shares ordinary removal without invoking application logging, so the
+        original construction error and cleanup cannot be interrupted by it.
+        """
+        if self._get_subscriber_record(instance) is not None:
+            yield None
+            return
+        record = SubscriberRecord(instance, uuid4().hex)
+        try:
+            yield record
+        except BaseException:
+            for handler in tuple(record.handlers.values()):
+                if self.registry.get(handler._name) is handler:
+                    self._remove_handler_record(handler)
+            raise
+
+    def get_declared_handler_name(
+        self, instance: object, function: FunctionType,
+    ) -> str | None:
+        """Resolve an active automatic method without exposing its handler record."""
+        record = self._get_subscriber_record(instance)
+        handler = None if record is None else record.handlers.get(function)
+        if handler is not None and self.registry.get(handler._name) is handler:
+            return handler._name
+        return None
+
+    def unregister_declared_handlers(
+        self, instance: object, *, function: FunctionType | None = None,
+        missing_ok: bool = True,
+    ) -> None:
+        """Remove only automatic handlers still owned by this object or method."""
+        record = self._get_subscriber_record(instance)
+        if record is None:
+            handlers = ()
+        elif function is None:
+            handlers = tuple(record.handlers.values())
+        else:
+            handler = record.handlers.get(function)
+            handlers = () if handler is None else (handler,)
+        removed = False
+        for handler in handlers:
+            if self.registry.get(handler._name) is handler:
+                self.unregister_handler(handler._name)
+                removed = True
+        if not removed and not missing_ok:
+            raise EventHandlerNotRegisteredError(
+                "No automatic subscription is registered for this object or method."
+            )
 
     @staticmethod
     def _normalise_patterns(
@@ -436,6 +514,7 @@ class ApixHandlerRegistry:
 
     def register_handler(
         self, handler_entry: ApixEventHandler, *, exist_ok: bool = False,
+        subscriber: tuple[SubscriberRecord, FunctionType] | None = None,
     ) -> None:
         """Register an ordinary handler using priority or relative insertion.
 
@@ -443,6 +522,9 @@ class ApixHandlerRegistry:
         Validation precedes replacement so failures preserve the previous entry.
         Event wait collections use register_waiter() and their own matching
         indexes. Their observation points are not part of ordinary registration.
+        With subscriber supplied, associate the installed entry before invoking
+        application logging, so the owning registration attempt can roll it back
+        even if that notification raises.
         """
         subscriptions, filters = self._prepare_handler_registration(handler_entry, exist_ok=exist_ok)
         if handler_entry._priority is not None and handler_entry._between_handlers is not None:
@@ -481,6 +563,12 @@ class ApixHandlerRegistry:
             self._bucket_next_order[bucket_priority] = len(bucket)
         self._index_handler_patterns(handler_entry)
         self._invalidate_matching_chains(handler_entry)
+        if subscriber is not None:
+            record, function = subscriber
+            instance_id = id(record.instance)
+            self._subscribers[instance_id] = record
+            record.handlers[function] = handler_entry
+            self._handler_subscribers[handler_entry._name] = instance_id, function
 
         Logger.debug(
             f"Registered handler `{handler_entry._name}`, "
@@ -498,6 +586,12 @@ class ApixHandlerRegistry:
                     f"Handler `{handler_name}` not registered."
                 )
             return
+        self._remove_handler_record(handler)
+        Logger.debug(f"Unregistered handler {handler_name}.")
+
+    def _remove_handler_record(self, handler: ApixEventHandler) -> None:
+        """Remove one current entry and all indexes without notifying application code."""
+        handler_name = handler._name
         if handler_name in self._waiter_cache:
             self._waiter_cache.unindex_handler(handler)
         else:
@@ -510,7 +604,13 @@ class ApixHandlerRegistry:
         if not members:
             del self._group_handlers[group]
         del self.registry[handler_name]
-        Logger.debug(f"Unregistered handler {handler_name}.")
+        ownership = self._handler_subscribers.pop(handler_name, None)
+        if ownership is not None:
+            instance_id, function = ownership
+            record = self._subscribers[instance_id]
+            del record.handlers[function]
+            if not record.handlers:
+                del self._subscribers[instance_id]
 
     def unregister_group(self, group: str, *, missing_ok: bool = False) -> None:
         """Remove indexed group members, preserving already captured chains."""

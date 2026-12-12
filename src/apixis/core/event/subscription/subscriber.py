@@ -1,11 +1,42 @@
-"""Local handler subscription, removal, and registration inspection."""
+"""Function and instance subscriptions, removal, and registration inspection."""
 
+from collections.abc import Awaitable, Callable, Iterator
 from copy import copy
+from dataclasses import dataclass
+from functools import wraps
+from graphlib import TopologicalSorter
+from inspect import isclass, iscoroutinefunction, isfunction, ismethod
+from types import FunctionType
 
 from apixis.core.event.base.event import EventHandlerFunc, EventHandlerErrorFunc
 from apixis.core.event.base.handler import ApixEventHandler
 from apixis.core.event.factory import get_handler_registry
+from apixis.core.utils.exception import EventHandlerNotRegisteredError
 from apixis.core.utils.validation import validate_number, validate_non_empty_string
+
+
+_DECLARATION = "__apixis_handles__"
+_SUBSCRIBER = "__apixis_subscriber__"
+
+type _HandlerReference = str | Callable[..., Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class _HandlerDeclaration:
+    event_names: tuple[str, ...]
+    options: dict
+
+
+@dataclass(frozen=True, slots=True)
+class _DeclaredMethod:
+    name: str
+    declaration: _HandlerDeclaration
+
+
+@dataclass(frozen=True, slots=True)
+class _SubscriberDefinition:
+    methods: dict[FunctionType, _DeclaredMethod]
+    function_names: dict[FunctionType, str]
 
 
 def subscribe(
@@ -13,7 +44,7 @@ def subscribe(
     name: str | None = None,
     exist_ok: bool = True,
     priority: float | None = None,
-    between_handlers: tuple[str | None, str | None] | None = None,
+    between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
     time_out: float | None = None,
@@ -72,9 +103,13 @@ def subscribe(
             ``priority`` and ``between_handlers`` cannot be supplied together.
 
         between_handlers:
-            Insert the handler relative to active handler names already stored
-            in ``priority_buckets``. Boundary names refer to handler function
-            names and must already be actively registered.
+            Insert relative to active handler names or bound instance methods
+            registered through handles(). Strings identify full registered
+            names. Bound methods identify the current core's automatic
+            registration, even when the method was also subscribed manually.
+            Missing automatic method registrations raise
+            EventHandlerNotRegisteredError. Unbound functions and bound class
+            methods cannot identify an automatic instance registration.
 
             Supported forms:
 
@@ -270,40 +305,25 @@ def subscribe(
     def decorator[HandlerT: EventHandlerFunc | ApixEventHandler](
         func: HandlerT,
     ) -> HandlerT:
-        handler_name = func.__name__ if name is None else name
-        # Stage instance metadata separately so a failed replacement cannot
-        # mutate an object that is still registered or being executed.
-        entry = (
-            copy(func) if isinstance(func, ApixEventHandler)
-            else ApixEventHandler(func)
+        boundaries = between_handlers
+        if isinstance(boundaries, tuple) and len(boundaries) == 2:
+            boundaries = tuple(
+                _resolve_handler_name(reference) if ismethod(reference) else reference
+                for reference in boundaries
+            )
+        entry = _prepare_handler(
+            func, event_names, name=name, priority=priority,
+            between_handlers=boundaries, filter_event=filter_event,
+            stop_when_error=stop_when_error, time_out=time_out,
+            background=background, group=group, on_accepted=on_accepted,
+            on_has_error=on_has_error, on_error=on_error, on_cancelled=on_cancelled,
         )
-        entry._name = handler_name
-        entry._subscribe = event_names
-        entry._filter_event = tuple(filter_event) if filter_event is not None else ()
-        entry._priority = 1 if priority is None and between_handlers is None else priority
-        entry._between_handlers = between_handlers
-        if group is not None:
-            entry._group = group
-        # Explicit execution options override the supplied instance's settings.
-        # None preserves its setting; non-positive timeouts disable its limit.
-        if stop_when_error is not None:
-            entry._stop_when_error = stop_when_error
-        if time_out is not None:
-            entry._time_out = time_out
-        if background is not None:
-            entry._background = background
-        for field, callback in (
-            ("_on_accepted", on_accepted), ("_on_has_error", on_has_error),
-            ("_on_error", on_error), ("_on_cancelled", on_cancelled),
-        ):
-            if callback is not None:
-                setattr(entry, field, callback)
         registry = get_handler_registry()
         registry.register_handler(entry, exist_ok=exist_ok)
         if isinstance(func, ApixEventHandler):
             for field in ApixEventHandler.__slots__:
                 setattr(func, field, getattr(entry, field))
-            registry.registry[handler_name] = func
+            registry.registry[entry._name] = func
         return func
 
     return decorator
@@ -340,16 +360,27 @@ def get_handler(
 
 
 def get_handler_meta(
-    handler_name: str,
+    handler_name: _HandlerReference,
 ) -> dict | None:
     """Return an independent snapshot of one registered handler's metadata.
 
-    Unknown names return None. Subscription and exclusion patterns are copied
-    into lists, so changing the returned dictionary or those lists cannot
-    change routing. Use subscribe() to replace matching configuration;
-    registration records and their writable fields are internal.
+    Args:
+        handler_name: A full registration name, or a bound instance method with
+            an automatic handles() registration in the current core. Method
+            lookup ignores manual registrations of the same function.
+
+    Unknown names and inactive automatic methods return None. Subscription and
+    exclusion patterns are copied into lists, so modifying the snapshot cannot
+    change routing. The returned name can be used by subscribe() or unsubscribe().
+    Registration records and their writable fields remain internal.
+
+    Raises:
+        TypeError: If the reference is neither a string nor a bound instance
+            method, including unbound functions and bound class methods.
+        RuntimeError: If create_core() has not been called.
     """
-    handler = get_handler_registry().get_handler(handler_name)
+    name = _resolve_handler_name(handler_name, missing_ok=True)
+    handler = None if name is None else get_handler_registry().get_handler(name)
     if handler is None:
         return None
     return {
@@ -368,20 +399,414 @@ def get_handler_meta(
 
 
 def is_registered(
-    handler_name: str,
+    handler_name: _HandlerReference,
 ) -> bool:
-    """Return if a handler is registered."""
-    return handler_name in get_handler_registry()
+    """Check a full name or an automatically registered bound instance method.
+
+    Inactive methods return False, including methods also registered manually.
+    Reference types and exceptions follow get_handler_meta().
+    """
+    name = _resolve_handler_name(handler_name, missing_ok=True)
+    return name is not None and name in get_handler_registry()
 
 
-def get_unmatched_subscriptions(handler_name: str) -> list[str]:
-    """Return local handler patterns that matched no observed event name."""
-    return get_handler_registry().get_unmatched_subscriptions(handler_name)
+def get_unmatched_subscriptions(handler_name: _HandlerReference) -> list[str]:
+    """Return patterns that matched no observed event name for one registration.
+
+    Accepts a full registration name or an automatically registered bound
+    instance method in the current core. Missing registrations raise
+    EventHandlerNotRegisteredError. Reference types and other exceptions follow
+    get_handler_meta(). Manual subscriptions are located by their string names.
+    """
+    return get_handler_registry().get_unmatched_subscriptions(
+        _resolve_handler_name(handler_name),
+    )
+
+
+def handles[HandlerT: Callable[..., Awaitable[None]]](
+    *event_names: str,
+    priority: float | None = None,
+    between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
+    filter_event: list[str] | None = None,
+    stop_when_error: bool | None = None,
+    time_out: float | None = None,
+    background: bool | None = None,
+    group: str | None = None,
+    on_accepted: Callable[..., Awaitable[None]] | None = None,
+    on_has_error: Callable[..., Awaitable[None]] | None = None,
+    on_error: Callable[..., Awaitable[None]] | None = None,
+    on_cancelled: Callable[..., Awaitable[None]] | None = None,
+) -> Callable[[HandlerT], HandlerT]:
+    """Declare one automatic subscription on an ordinary async instance method.
+
+    Returns the original function unchanged and does not access the core.
+    Decorate its concrete class with :func:`subscriber` to register the bound
+    method after initialization. Each function accepts one declaration, which
+    may contain multiple event-name patterns. Stacking with staticmethod,
+    classmethod or property is unsupported and raises TypeError.
+
+    Args:
+        event_names: One or more case-sensitive event-name patterns.
+        priority: Higher values run first; defaults to 1 without boundaries.
+        between_handlers: Two boundaries, at least one non-None. A function
+            declared on this object refers to its automatic handler; a bound
+            method of another object refers to that object's active automatic
+            handler. Strings retain subscribe()'s full handler-name semantics.
+            Dependencies register first. Missing references raise
+            EventHandlerNotRegisteredError and cycles raise ValueError during
+            instance initialization. Cannot be combined with priority.
+        filter_event: Excluded event patterns, captured as an independent tuple.
+        stop_when_error: Skip the core function after upstream errors (default
+            True); applicable notifications still run.
+        time_out: Per-callback seconds; None or non-positive means unlimited.
+        background: Schedule without waiting for completion (default False).
+        group: Exact removal group; defaults to "global".
+        on_accepted: Async callback(event) for accepted events.
+        on_has_error: Async callback(event) for upstream errors.
+        on_error: Async callback(event, error) for this handler's own errors.
+        on_cancelled: Async callback(event) for cancellation cleanup.
+
+    Notification functions defined on the class are bound to the initialized
+    object; independent functions and already bound callbacks stay unchanged.
+    Remaining option, dispatch and validation rules match subscribe(). There
+    are no name or exist_ok options: names are generated per object and
+    registration never replaces an existing handler. Registration errors
+    propagate from construction after rolling back this attempt's handlers.
+
+    Raises:
+        TypeError: If the target is not an ordinary async function.
+        ValueError: If the function already has a handles declaration.
+
+    Example::
+
+        @subscriber
+        class Worker:
+            @handles("job.ready", group="workers")
+            async def process(self, event):
+                ...
+    """
+    declaration = _HandlerDeclaration(tuple(event_names), {
+        "priority": priority,
+        "between_handlers": between_handlers,
+        "filter_event": tuple(filter_event) if filter_event is not None else (),
+        "stop_when_error": stop_when_error,
+        "time_out": time_out,
+        "background": background,
+        "group": group,
+        "on_accepted": on_accepted,
+        "on_has_error": on_has_error,
+        "on_error": on_error,
+        "on_cancelled": on_cancelled,
+    })
+
+    def decorate(func: HandlerT) -> HandlerT:
+        if not isfunction(func) or not iscoroutinefunction(func):
+            raise TypeError("handles requires an ordinary async instance method.")
+        if _DECLARATION in vars(func):
+            raise ValueError("Each method supports only one handles declaration.")
+        setattr(func, _DECLARATION, declaration)
+        return func
+
+    return decorate
+
+
+def subscriber[ClassT: type](cls: ClassT) -> ClassT:
+    """Register declared methods after a concrete class finishes initialization.
+
+    Returns the same class with its __init__ wrapped. When combined with
+    dataclass (including slots=True or frozen=True), place subscriber outermost
+    so the dataclass initializer is generated first. The caller is responsible
+    for this decorator order. Class decoration needs no core; call create_core()
+    before constructing an object with declarations.
+    The original initializer must return normally before registration begins.
+    Construction succeeds only after all registrations succeed. Failure removes
+    this attempt's registrations and re-raises the original exception. Async
+    resource startup such as await obj.start() remains application-owned.
+
+    Python's method resolution order determines effective declarations. An
+    override without handles removes the inherited subscription; aliases of the
+    same function register once. Every concrete class requiring automatic
+    registration must carry this decorator. Decorated base initializers do not
+    register early, and undecorated subclasses do not register automatically.
+
+    One uuid4().hex prefix is shared by an object's current automatic handlers.
+    The registry holds the object until its final registration is removed or
+    the core closes; unhandle() removes registrations explicitly and handle()
+    registers the same object again after full removal. Objects need
+    no writable attributes, hash implementation, name or __name__. Repeated
+    initialization while any automatic registration remains does not add or
+    restore handlers. A new registration cycle after full removal uses a new
+    prefix. Existing dequeued events retain their captured bound methods.
+
+    Raises:
+        TypeError: If cls is not a class, or a declared method is wrapped in
+            staticmethod, classmethod or property.
+        ValueError: If this exact class has already been decorated.
+        RuntimeError: During construction if the core has not been created.
+        CoreClosedError: During construction if core closure has begun.
+        EventHandlerNotRegisteredError: During construction for missing
+            insertion boundaries; invalid options and dependency cycles also
+            propagate as registration errors.
+    """
+    if not isclass(cls):
+        raise TypeError("subscriber requires a class.")
+    if _SUBSCRIBER in vars(cls):
+        raise ValueError("This class already has a subscriber decorator.")
+
+    seen_names = set()
+    function_names = {}
+    methods = {}
+    for base in cls.__mro__:
+        for name, value in vars(base).items():
+            if name in seen_names:
+                continue
+            seen_names.add(name)
+            if isinstance(value, (staticmethod, classmethod)):
+                descriptor_functions = (value.__func__,)
+            elif isinstance(value, property):
+                descriptor_functions = (value.fget, value.fset, value.fdel)
+            else:
+                descriptor_functions = None
+            if descriptor_functions is not None:
+                if any(
+                    isfunction(function) and _DECLARATION in vars(function)
+                    for function in descriptor_functions
+                ):
+                    raise TypeError(
+                        "handles cannot be combined with staticmethod, classmethod or property."
+                    )
+                continue
+            if not isfunction(value):
+                continue
+            function = value
+            declaration = vars(function).get(_DECLARATION)
+            if function in function_names:
+                continue
+            function_names[function] = name
+            if declaration is not None:
+                methods[function] = _DeclaredMethod(name, declaration)
+
+    original_init = cls.__init__
+
+    @wraps(original_init)
+    def init_and_subscribe(self, *args, **kwargs):
+        result = original_init(self, *args, **kwargs)
+        if result is None and type(self) is cls:
+            handle(self)
+        return result
+
+    setattr(cls, _SUBSCRIBER, _SubscriberDefinition(methods, function_names))
+    cls.__init__ = init_and_subscribe
+    return cls
+
+
+def unhandle(target: object, *, missing_ok: bool = True) -> None:
+    """Remove automatic subscriptions of an object or one bound instance method.
+
+    Args:
+        target: A subscriber instance, or obj.method. A bound method is located
+            by its owning object and original function, so repeated attribute
+            reads work. Removing a method removes all its event patterns.
+        missing_ok: Ignore absent automatic registrations by default; False
+            raises EventHandlerNotRegisteredError if none belongs to target.
+
+    Only the current core's automatic registrations are affected. Manual
+    subscribe() registrations, other objects and replacement handlers remain
+    intact. Removal is synchronous; captured in-flight handlers can finish.
+    Removing the final handler releases the registry's object record. This
+    does not run application cleanup callbacks or repeat initialization.
+
+    Raises:
+        TypeError: If target is an unbound function or a bound class method.
+        RuntimeError: If create_core() has not been called.
+        EventHandlerNotRegisteredError: If missing_ok=False and no automatic
+            registration remains for this object or method.
+
+    Example::
+
+        unhandle(worker.process)
+        unhandle(worker, missing_ok=False)  # Remove remaining methods.
+    """
+    function = None
+    if isfunction(target):
+        raise TypeError("unhandle requires an object or a bound instance method.")
+    if ismethod(target):
+        if isclass(target.__self__):
+            raise TypeError("unhandle requires an instance, not a bound class method.")
+        function = target.__func__
+        target = target.__self__
+    get_handler_registry().unregister_declared_handlers(
+        target, function=function, missing_ok=missing_ok,
+    )
+
+
+def handle(instance: object) -> None:
+    """Register a subscriber object's declared methods in the current core.
+
+    Args:
+        instance: An initialized object whose concrete class carries subscriber.
+            Construction calls this automatically; call it explicitly after
+            unhandle(instance) or after creating a replacement core to reuse
+            the same object without rerunning its initializer.
+
+    If any automatic registration remains, this is a no-op: it neither resolves
+    configuration again nor restores individually removed methods. After full
+    removal, all declarations are registered with a new shared name prefix.
+    Boundaries must be active in the current core. Each failed attempt rolls
+    back its own registrations and preserves the original error. Application
+    resource startup and cleanup remain the caller's responsibility.
+
+    Raises:
+        TypeError: If the object's concrete class is not decorated with subscriber.
+        RuntimeError: If create_core() has not been called.
+        CoreClosedError: If new registration is attempted after closure begins.
+        EventHandlerNotRegisteredError: If an insertion boundary is absent.
+        ValueError: If declarations contain a dependency cycle or invalid options.
+
+    Example::
+
+        unhandle(worker)
+        handle(worker)  # Reuse initialized resources and register again.
+    """
+    definition = vars(type(instance)).get(_SUBSCRIBER)
+    if definition is None:
+        raise TypeError("handle requires an instance of a concrete @subscriber class.")
+    if not definition.methods:
+        return
+    registry = get_handler_registry()
+    with registry.subscriber_registration(instance) as record:
+        if record is None:
+            return
+        for method_name, function, event_names, options in _prepare_declared_handlers(
+            instance, definition, record.prefix,
+        ):
+            bound_method = getattr(instance, method_name)
+            if options["priority"] is not None:
+                options["priority"] = validate_number(options["priority"], "priority")
+            entry = _prepare_handler(
+                bound_method, event_names,
+                name=f"{record.prefix}.{method_name}", **options,
+            )
+            registry.register_handler(entry, exist_ok=False, subscriber=(record, function))
+
+
+def _prepare_declared_handlers(
+    instance: object, definition: _SubscriberDefinition, prefix: str,
+) -> Iterator[tuple[str, FunctionType, tuple[str, ...], dict]]:
+    """Resolve method references, bind notifications, and order declarations."""
+    names = {
+        function: f"{prefix}.{method.name}"
+        for function, method in definition.methods.items()
+    }
+    dependencies = {}
+    options_by_function = {}
+    for function, method in definition.methods.items():
+        options = method.declaration.options.copy()
+        dependencies[function] = set()
+        boundaries = options["between_handlers"]
+        if boundaries is not None:
+            if not isinstance(boundaries, tuple) or len(boundaries) != 2:
+                raise ValueError("between_handlers must be a tuple containing exactly two boundaries.")
+            resolved = []
+            for reference in boundaries:
+                referenced_function = reference.__func__ if ismethod(reference) else reference
+                if isfunction(reference) or (ismethod(reference) and reference.__self__ is instance):
+                    if referenced_function not in names:
+                        raise EventHandlerNotRegisteredError(
+                            "Referenced method has no effective handles declaration on this object."
+                        )
+                    resolved.append(names[referenced_function])
+                    dependencies[function].add(referenced_function)
+                elif ismethod(reference):
+                    resolved.append(_resolve_handler_name(reference))
+                else:
+                    resolved.append(reference)
+            options["between_handlers"] = tuple(resolved)
+        for option in ("on_accepted", "on_has_error", "on_error", "on_cancelled"):
+            callback = options[option]
+            if isfunction(callback) and callback in definition.function_names:
+                options[option] = getattr(instance, definition.function_names[callback])
+        options_by_function[function] = options
+
+    # Materialize the order so a cycle fails before installing any handlers.
+    order = tuple(TopologicalSorter(dependencies).static_order())
+    for function in order:
+        method = definition.methods[function]
+        yield method.name, function, method.declaration.event_names, options_by_function[function]
+
+
+def _resolve_handler_name(
+    reference: _HandlerReference, *, missing_ok: bool = False,
+) -> str | None:
+    """Resolve public name/method references without exposing handler records."""
+    if isinstance(reference, str):
+        return reference
+    if not ismethod(reference) or isclass(reference.__self__):
+        raise TypeError("Expected a handler name or a bound instance method.")
+    name = get_handler_registry().get_declared_handler_name(
+        reference.__self__, reference.__func__,
+    )
+    if name is None and not missing_ok:
+        raise EventHandlerNotRegisteredError(
+            "Referenced bound method has no active automatic subscription."
+        )
+    return name
+
+
+def _prepare_handler(
+    func: EventHandlerFunc | ApixEventHandler,
+    event_names: tuple[str, ...],
+    *,
+    name: str | None = None,
+    priority: float | None = None,
+    between_handlers: tuple[str | None, str | None] | None = None,
+    filter_event: list[str] | tuple[str, ...] | None = None,
+    stop_when_error: bool | None = None,
+    time_out: float | None = None,
+    background: bool | None = None,
+    group: str | None = None,
+    on_accepted: EventHandlerFunc | None = None,
+    on_has_error: EventHandlerFunc | None = None,
+    on_error: EventHandlerErrorFunc | None = None,
+    on_cancelled: EventHandlerFunc | None = None,
+) -> ApixEventHandler:
+    """Stage shared subscription metadata without mutating a live handler.
+
+    None execution options preserve an existing handler's settings. This is
+    shared by ordinary and automatic registration. Entry points validate explicit
+    priorities and ordinary names; automatic names use the registry's prefix.
+    """
+    handler_name = func.__name__ if name is None else name
+    entry = copy(func) if isinstance(func, ApixEventHandler) else ApixEventHandler(func)
+    entry._name = handler_name
+    entry._subscribe = event_names
+    entry._filter_event = tuple(filter_event) if filter_event is not None else ()
+    entry._priority = 1 if priority is None and between_handlers is None else priority
+    entry._between_handlers = between_handlers
+    if group is not None:
+        entry._group = group
+    if stop_when_error is not None:
+        entry._stop_when_error = stop_when_error
+    if time_out is not None:
+        entry._time_out = time_out
+    if background is not None:
+        entry._background = background
+    for field, callback in (
+        ("_on_accepted", on_accepted), ("_on_has_error", on_has_error),
+        ("_on_error", on_error), ("_on_cancelled", on_cancelled),
+    ):
+        if callback is not None:
+            setattr(entry, field, callback)
+    return entry
 
 
 __all__ = [
     "subscribe",
     "unsubscribe",
+    "handles",
+    "subscriber",
+    "handle",
+    "unhandle",
     "get_handler_meta",
     "is_registered",
     "get_unmatched_subscriptions",
