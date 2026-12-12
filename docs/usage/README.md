@@ -20,7 +20,7 @@ from apixis import GraphManager, EventType, subscribe, __version__
 | `CoreState` | 统一生命周期状态 |
 | `ApixEvent`、`EventType` | 表示事件及其类别 |
 | `subscribe()`、`unsubscribe()` | 注册、配置与注销处理器 |
-| `handles()`、`subscriber()`、`handle()`、`unhandle()` | 声明实例方法订阅、初始化后自动注册、重新注册对象、按对象或方法注销 |
+| `handles()`、`subscriber()`、`handle()`、`unhandle()` | 声明实例方法订阅、配置初始化时自动注册、手动注册或重新注册对象、按对象或方法注销 |
 | `post_event()`、`post_and_wait()` | 发布事件，或等待本次事件的前台处理结束 |
 | `wait_event()`、`expect_event()` | 等待外部事件，或先注册监听再运行上下文主体 |
 | `get_event_runtime_status()` | 查询不可变运行状态，不触发启动 |
@@ -51,6 +51,6 @@ from apixis import GraphManager, EventType, subscribe, __version__
 
 应用通过生命周期、订阅、发布、等待、状态与元数据查询及图执行接口管理运行时。`get_core()` 保留状态和关闭回调接口；内部组件通过私有成员持有。
 
-使用 `subscribe()` 注册和配置 handler，使用 `get_handler_meta()` 查询独立元数据快照，使用 `unsubscribe()` 注销。对象订阅使用 `handles()` 声明、`subscriber()` 自动注册、`unhandle()` 注销和 `handle()` 重新注册。通过 `get_graph_dispatch_name(graph)` / `get_graph_interrupted_name(graph)` 获取图的事件名称和插件边界，使用 `GraphContext` 和快照接口管理调用状态。
+使用 `subscribe()` 注册和配置 handler，使用 `get_handler_meta()` 查询独立元数据快照，使用 `unsubscribe()` 注销。对象订阅使用 `handles()` 声明、`subscriber()` 配置是否在初始化时自动注册、`unhandle()` 注销和 `handle()` 手动注册或重新注册。通过 `get_graph_dispatch_name(graph)` / `get_graph_interrupted_name(graph)` 获取图的事件名称和插件边界，使用 `GraphContext` 和快照接口管理调用状态。
 
 以下划线开头的成员、内部实现类和组件 getter 供框架内部使用。组件归属和依赖设计见[开发文档](../development/README.md)。

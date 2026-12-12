@@ -7,6 +7,7 @@ from functools import wraps
 from graphlib import TopologicalSorter
 from inspect import isclass, iscoroutinefunction, isfunction, ismethod
 from types import FunctionType
+from typing import overload
 
 from apixis.core.event.base.event import EventHandlerFunc, EventHandlerErrorFunc
 from apixis.core.event.base.handler import ApixEventHandler
@@ -456,7 +457,7 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
             handler. Strings retain subscribe()'s full handler-name semantics.
             Dependencies register first. Missing references raise
             EventHandlerNotRegisteredError and cycles raise ValueError during
-            instance initialization. Cannot be combined with priority.
+            registration. Cannot be combined with priority.
         filter_event: Excluded event patterns, captured as an independent tuple.
         stop_when_error: Skip the core function after upstream errors (default
             True); applicable notifications still run.
@@ -473,7 +474,8 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
     Remaining option, dispatch and validation rules match subscribe(). There
     are no name or exist_ok options: names are generated per object and
     registration never replaces an existing handler. Registration errors
-    propagate from construction after rolling back this attempt's handlers.
+    propagate from construction or explicit handle() calls after rolling back
+    this attempt's handlers.
 
     Raises:
         TypeError: If the target is not an ordinary async function.
@@ -512,14 +514,35 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
     return decorate
 
 
-def subscriber[ClassT: type](cls: ClassT) -> ClassT:
-    """Register declared methods after a concrete class finishes initialization.
+@overload
+def subscriber[ClassT: type](cls: ClassT, *, init: bool = True) -> ClassT: ...
 
-    Returns the same class with its __init__ wrapped. When combined with
-    dataclass (including slots=True or frozen=True), place subscriber outermost
-    so the dataclass initializer is generated first. The caller is responsible
-    for this decorator order. Class decoration needs no core; call create_core()
-    before constructing an object with declarations.
+
+@overload
+def subscriber[ClassT: type](
+    cls: None = None, *, init: bool = True,
+) -> Callable[[ClassT], ClassT]: ...
+
+
+def subscriber[ClassT: type](
+    cls: ClassT | None = None, *, init: bool = True,
+) -> ClassT | Callable[[ClassT], ClassT]:
+    """Declare a subscriber class with optional registration at initialization.
+
+    Args:
+        cls: The decorated class. Omit when using @subscriber(init=False)
+            or @subscriber(). Both forms return the same class.
+        init: Register declared methods after successful initialization when
+            True (the default). When False, construction does not access the
+            core or register handlers; call handle(instance) explicitly after
+            create_core() when registration is needed.
+
+    With init=True, returns the same class with its __init__ wrapped. When
+    combined with dataclass (including slots=True or frozen=True), place
+    subscriber outermost so the dataclass initializer is generated first. The
+    caller is responsible for this decorator order. Class decoration needs no
+    core; call create_core() before constructing an object with declarations
+    and init=True.
     The original initializer must return normally before registration begins.
     Construction succeeds only after all registrations succeed. Failure removes
     this attempt's registrations and re-raises the original exception. Async
@@ -528,8 +551,10 @@ def subscriber[ClassT: type](cls: ClassT) -> ClassT:
     Python's method resolution order determines effective declarations. An
     override without handles removes the inherited subscription; aliases of the
     same function register once. Every concrete class requiring automatic
-    registration must carry this decorator. Decorated base initializers do not
-    register early, and undecorated subclasses do not register automatically.
+    registration must carry this decorator with init=True. Decorated base
+    initializers do not register early, and undecorated subclasses do not
+    register automatically.
+    Each concrete class's init setting applies independently of its bases.
 
     One uuid4().hex prefix is shared by an object's current automatic handlers.
     The registry holds the object until its final registration is removed or
@@ -544,12 +569,15 @@ def subscriber[ClassT: type](cls: ClassT) -> ClassT:
         TypeError: If cls is not a class, or a declared method is wrapped in
             staticmethod, classmethod or property.
         ValueError: If this exact class has already been decorated.
-        RuntimeError: During construction if the core has not been created.
-        CoreClosedError: During construction if core closure has begun.
-        EventHandlerNotRegisteredError: During construction for missing
+        RuntimeError: During automatic registration if the core has not been
+            created.
+        CoreClosedError: During automatic registration if core closure has begun.
+        EventHandlerNotRegisteredError: During automatic registration for missing
             insertion boundaries; invalid options and dependency cycles also
             propagate as registration errors.
     """
+    if cls is None:
+        return lambda cls: subscriber(cls, init=init)
     if not isclass(cls):
         raise TypeError("subscriber requires a class.")
     if _SUBSCRIBER in vars(cls):
@@ -588,17 +616,19 @@ def subscriber[ClassT: type](cls: ClassT) -> ClassT:
             if declaration is not None:
                 methods[function] = _DeclaredMethod(name, declaration)
 
-    original_init = cls.__init__
+    if init:
+        original_init = cls.__init__
 
-    @wraps(original_init)
-    def init_and_subscribe(self, *args, **kwargs):
-        result = original_init(self, *args, **kwargs)
-        if result is None and type(self) is cls:
-            handle(self)
-        return result
+        @wraps(original_init)
+        def init_and_subscribe(self, *args, **kwargs):
+            result = original_init(self, *args, **kwargs)
+            if result is None and type(self) is cls:
+                handle(self)
+            return result
+
+        cls.__init__ = init_and_subscribe
 
     setattr(cls, _SUBSCRIBER, _SubscriberDefinition(methods, function_names))
-    cls.__init__ = init_and_subscribe
     return cls
 
 
@@ -647,9 +677,11 @@ def handle(instance: object) -> None:
 
     Args:
         instance: An initialized object whose concrete class carries subscriber.
-            Construction calls this automatically; call it explicitly after
-            unhandle(instance) or after creating a replacement core to reuse
-            the same object without rerunning its initializer.
+            Construction calls this automatically with subscriber(init=True).
+            With subscriber(init=False), call it explicitly for the initial
+            registration. Call it after unhandle(instance) or after creating a
+            replacement core to reuse the object without rerunning its
+            initializer.
 
     If any automatic registration remains, this is a no-op: it neither resolves
     configuration again nor restores individually removed methods. After full

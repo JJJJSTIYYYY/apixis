@@ -33,7 +33,8 @@ def names(event_name="job.ready"):
     return get_handler_registry().get_handlers_chain_for_event(event_name)
 
 
-def test_declarations_and_class_decoration_do_not_need_core(monkeypatch):
+@pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=True)])
+def test_declarations_and_class_decoration_do_not_need_core(monkeypatch, decorate):
     monkeypatch.setattr(factory, "_core", None)
 
     async def receive(self, event):
@@ -48,10 +49,82 @@ def test_declarations_and_class_decoration_do_not_need_core(monkeypatch):
         def unrelated(self):
             pytest.fail("Class inspection must not evaluate properties")
 
-    assert subscriber(Worker) is Worker
+    assert decorate(Worker) is Worker
     with pytest.raises(RuntimeError, match="create_core"):
         Worker()
     assert factory._core is None
+
+
+async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeypatch):
+    monkeypatch.setattr(factory, "_core", None)
+
+    @subscriber(init=False)
+    class Worker:
+        def __init__(self):
+            self.seen = []
+
+        @handles("job.ready")
+        async def receive(self, event):
+            self.seen.append(event.context)
+
+    worker = Worker()
+    assert factory._core is None
+    with pytest.raises(RuntimeError, match="create_core"):
+        handle(worker)
+    create_core()
+    await start_core()
+    await post_and_wait(event_name="job.ready", context="before")
+    assert not is_registered(worker.receive)
+    assert worker.seen == []
+
+    handle(worker)
+    name = get_handler_meta(worker.receive)["name"]
+    handle(worker)
+    assert get_handler_meta(worker.receive)["name"] == name
+    await post_and_wait(event_name="job.ready", context="registered")
+    unhandle(worker, missing_ok=False)
+    await post_and_wait(event_name="job.ready", context="removed")
+    assert worker.seen == ["registered"]
+    handle(worker)
+    await post_and_wait(event_name="job.ready", context="registered again")
+    assert worker.seen == ["registered", "registered again"]
+
+
+@pytest.mark.parametrize("base_init", [False, True])
+@pytest.mark.parametrize("child_init", [False, True])
+@pytest.mark.parametrize("inherit_init", [False, True])
+async def test_concrete_subscriber_controls_initial_registration(
+    base_init, child_init, inherit_init,
+):
+    @subscriber(init=base_init)
+    class Base:
+        def __init__(self):
+            self.seen = []
+
+        @handles("job.ready")
+        async def receive(self, event):
+            self.seen.append(event.context)
+
+    if inherit_init:
+        @subscriber(init=child_init)
+        class Child(Base):
+            pass
+    else:
+        @subscriber(init=child_init)
+        class Child(Base):
+            def __init__(self):
+                super().__init__()
+                assert not is_registered(self.receive)
+
+    worker = Child()
+    assert is_registered(worker.receive) is child_init
+    await post_and_wait(event_name="job.ready", context="initial")
+    assert worker.seen == (["initial"] if child_init else [])
+    handle(worker)
+    await post_and_wait(event_name="job.ready", context="handled")
+    assert worker.seen == (["initial", "handled"] if child_init else ["handled"])
+    unhandle(worker, missing_ok=False)
+    assert not is_registered(worker.receive)
 
 
 async def test_objects_have_independent_names_and_removal_scopes():
@@ -121,8 +194,9 @@ async def test_unhashable_slotted_objects_need_no_private_state():
 
 @pytest.mark.parametrize("slots", [False, True])
 @pytest.mark.parametrize("frozen", [False, True])
-async def test_subscriber_wraps_generated_dataclass_initialization(slots, frozen):
-    @subscriber
+@pytest.mark.parametrize("init", [False, True])
+async def test_subscriber_wraps_generated_dataclass_initialization(slots, frozen, init):
+    @subscriber(init=init)
     @dataclass(slots=slots, frozen=frozen)
     class Worker:
         label: str
@@ -137,6 +211,8 @@ async def test_subscriber_wraps_generated_dataclass_initialization(slots, frozen
 
     worker = Worker("worker")
     assert worker.seen == ["init:worker"]
+    assert is_registered(worker.receive) is init
+    handle(worker)
     await post_and_wait(event_name="job.ready")
     assert worker.seen == ["init:worker", "worker"]
     assert is_registered(worker.receive)
@@ -499,8 +575,9 @@ def test_registration_failure_rolls_back_only_this_object(monkeypatch, failure):
     assert names() == ["existing"]
 
 
-def test_invalid_later_options_roll_back_earlier_registration():
-    @subscriber
+@pytest.mark.parametrize("init", [False, True])
+def test_invalid_later_options_roll_back_earlier_registration(init):
+    @subscriber(init=init)
     class Worker:
         @handles("job.ready")
         async def first(self, event):
@@ -510,8 +587,14 @@ def test_invalid_later_options_roll_back_earlier_registration():
         async def second(self, event):
             pass
 
-    with pytest.raises(EventHandlerNotRegisteredError):
-        Worker()
+    if init:
+        with pytest.raises(EventHandlerNotRegisteredError):
+            Worker()
+    else:
+        worker = Worker()
+        assert not names()
+        with pytest.raises(EventHandlerNotRegisteredError):
+            handle(worker)
     assert not names()
 
 
