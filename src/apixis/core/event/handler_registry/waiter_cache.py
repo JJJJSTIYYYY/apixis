@@ -102,11 +102,12 @@ class WaiterHandlerCache:
             self._invalidate(handler, is_glob)
 
     def get(
-        self, event_name: str,
+        self, event_name: str, *, cache: bool = True,
     ) -> tuple[list[ApixEventHandler], list[ApixEventHandler]]:
         cached = self._chains.get(event_name)
         if cached is not None:
-            self._chains.move_to_end(event_name)
+            if cache:
+                self._chains.move_to_end(event_name)
             return cached
         exact = self._exact.get(event_name)
         candidates = exact.values() if exact else ()
@@ -125,9 +126,10 @@ class WaiterHandlerCache:
         for handler in candidates:
             if not any(fnmatchcase(event_name, pattern) for pattern in handler._filter_event):
                 cached[self.positions[handler._name]].append(handler)
-        self._chains[event_name] = cached
-        if len(self._chains) > self._cache_size:
-            self._chains.popitem(last=False)
+        if cache:
+            self._chains[event_name] = cached
+            if len(self._chains) > self._cache_size:
+                self._chains.popitem(last=False)
         return cached
 
 

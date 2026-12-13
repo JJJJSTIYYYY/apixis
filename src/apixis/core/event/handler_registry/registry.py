@@ -405,18 +405,21 @@ class ApixHandlerRegistry:
         chain.sort(key=self._handler_order.__getitem__)
         return chain
 
-    def get_subscription_chain_for_event(self, event_name: str) -> list[str]:
-        """Return the ordinary subscription chain, excluding wait listeners."""
+    def get_subscription_chain_for_event(self, event_name: str, *, cache: bool = True) -> list[str]:
+        """Resolve ordinary handlers; cache=False leaves the LRU unchanged."""
         if not isinstance(event_name, str) or not event_name:
             raise ValueError("event_name must be a non-empty string.")
 
         chain = self.cached_chain.get(event_name)
         if chain is None:
             chain = self._resolve_handler_chain(event_name)
+            if not cache:
+                return chain
             self.cached_chain[event_name] = chain
             if len(self.cached_chain) > self._cache_size:
                 self.cached_chain.popitem(last=False)
-        self.cached_chain.move_to_end(event_name)
+        if cache:
+            self.cached_chain.move_to_end(event_name)
         return chain
 
     def get_handlers_chain_for_event(self, event_name: str) -> list[str]:
@@ -430,16 +433,18 @@ class ApixHandlerRegistry:
         return [*(handler._name for handler in received), *chain,
                 *(handler._name for handler in processed)]
 
-    def get_handlers_for_event(self, event_name: str) -> list[ApixEventHandler]:
+    def get_handlers_for_event(self, event_name: str, *, cache: bool = True) -> list[ApixEventHandler]:
         """Capture received listeners, ordinary handlers, then processed listeners.
 
         Only the resulting reference list is copied. Its order and membership
         survive listener cleanup and registration changes during dispatch.
+        cache=False reuses existing matches without retaining new names or
+        changing either matching cache's LRU order.
         """
-        chain = self.get_subscription_chain_for_event(event_name)
+        chain = self.get_subscription_chain_for_event(event_name, cache=cache)
         if not self._waiter_cache.positions:
             return [self.registry[name] for name in chain]
-        received, processed = self._waiter_cache.get(event_name)
+        received, processed = self._waiter_cache.get(event_name, cache=cache)
         handlers = received.copy()
         for name in chain:
             handlers.append(self.registry[name])

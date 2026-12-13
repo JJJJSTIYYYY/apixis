@@ -8,7 +8,7 @@ from apixis.core.config.core_config import (
     EVENT_LOOP_BACKPRESSURE,
     SHOW_EVENT_DISPATCH,
 )
-from apixis.core.event.base.event import ApixEvent
+from apixis.core.event.base.event import ApixEvent, EventType
 from apixis.core.event.base.handler import ApixEventHandler
 from apixis.core.event.base.process import HandlerChainToken, handler_chain_token_context
 from apixis.core.event.handler_registry import ApixHandlerRegistry
@@ -185,7 +185,9 @@ class ApixEventLoop:
                         # Capacity waits must not expose this event to later
                         # registration changes.
                         handler_chain = (
-                            self._registry.get_handlers_for_event(event.event_name)
+                            self._registry.get_handlers_for_event(
+                                event.event_name, cache=event.event_type != EventType.TRANSIENT,
+                            )
                             if event.event_name
                             else []
                         )

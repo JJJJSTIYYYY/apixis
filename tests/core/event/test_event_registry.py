@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 import apixis.core.event as event_package
+from apixis import EventWaiter, post_event, subscribe
 from apixis.core.event.event_loop import ApixEventLoop
 from apixis.core.event.handler_registry import ApixHandlerRegistry
 from apixis.core.event.base.handler import ApixEventHandler
@@ -14,6 +15,62 @@ from apixis.core.event.base import ApixEvent, EventType
 from apixis.core.event.event_pipe import ApixEventPipe
 from apixis.core.event.event_registry import ApixEventRegistry
 from apixis.core.event.factory import get_event_registry
+from apixis.core.event.factory import get_handler_registry
+
+
+async def test_transient_dispatch_preserves_hot_caches_and_does_not_retain_unique_names(
+    cleanup_event_runtime, wait_for_dispatch,
+):
+    registry = get_handler_registry()
+    seen = []
+
+    @subscribe("cache.*", filter_event=["cache.skip.*"])
+    async def receive(event):
+        seen.append(event.event_name)
+
+    # Keep both exact and glob listeners active across all observations.
+    waiters = [EventWaiter(pattern, point=point, predicate=lambda event: False)
+               for pattern in ("cache.*", "cache.hot.0")
+               for point in ("received", "processed")]
+    loop = cleanup_event_runtime._event_loop
+
+    async def dispatch(name, kind):
+        await post_event(event_type=kind, event_name=name)
+        await wait_for_dispatch(loop)
+
+    try:
+        hot = [f"cache.hot.{index}" for index in range(4)]
+        for name in hot:
+            await dispatch(name, EventType.DEFAULT)
+        ordinary = list(registry.cached_chain.items())
+        listeners = list(registry._waiter_cache._chains.items())
+        for name in [hot[0], *(f"cache.once.{index}" for index in range(128)),
+                     "cache.skip.one", "unmatched.once"]:
+            await dispatch(name, EventType.TRANSIENT)
+        assert list(registry.cached_chain.items()) == ordinary
+        assert list(registry._waiter_cache._chains.items()) == listeners
+        assert get_event_registry().get_registered_events() == frozenset(hot)
+        assert seen == [*hot, hot[0], *(f"cache.once.{index}" for index in range(128))]
+        # A later normal event with a formerly transient name is cached normally.
+        await dispatch("cache.once.0", EventType.INFO)
+        assert "cache.once.0" in registry.cached_chain
+        assert "cache.once.0" in registry._waiter_cache._chains
+        assert "cache.once.0" in get_event_registry().get_registered_events()
+    finally:
+        for waiter in waiters:
+            waiter.close()
+
+
+@pytest.mark.parametrize("point", ["received", "processed"])
+async def test_transient_event_still_completes_waiter(point, cleanup_event_runtime, wait_for_dispatch):
+    registry = get_handler_registry()
+    async with EventWaiter("once.reply", point=point) as waiter:
+        await post_event(event_type=EventType.TRANSIENT, event_name="once.reply", context=42)
+        await wait_for_dispatch(cleanup_event_runtime._event_loop)
+        event = await waiter.wait()
+        assert event.context == 42
+        assert "once.reply" not in registry.cached_chain
+        assert "once.reply" not in registry._waiter_cache._chains
 
 
 def make_event(event_name: str) -> ApixEvent:

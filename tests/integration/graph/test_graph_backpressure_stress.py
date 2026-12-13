@@ -146,7 +146,8 @@ async def test_many_graphs_and_callers_with_nested_event_waits(stress_runtime, r
 
     async def post(name, payload):
         await core._event_pipe.post_event(
-            event_type=EventType.TRANSIENT, event_name=name, context=payload,
+            event_type=(EventType.DEFAULT if name in {"stress.tool.request", "stress.backend.request"}
+                        else EventType.TRANSIENT), event_name=name, context=payload,
         )
 
     @subscribe("stress.backend.request", time_out=None)

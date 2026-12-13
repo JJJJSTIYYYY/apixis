@@ -10,7 +10,7 @@ from uuid import uuid4
 
 
 class EventType(str, Enum):
-    TRANSIENT = 'transient' # Transient events are dispatched without recording their names.
+    TRANSIENT = 'transient' # Dispatch without retaining diagnostic names or writing matching caches.
     WORKFLOW = 'workflow'
     LIFECYCLE = 'lifecycle'
     INFO = 'info'

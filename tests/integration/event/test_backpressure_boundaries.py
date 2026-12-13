@@ -72,8 +72,8 @@ def _observe_capture(monkeypatch, core, event_name):
     captured = asyncio.Event()
     resolve = core._handler_registry.get_handlers_for_event
 
-    def observe(name):
-        handlers = resolve(name)
+    def observe(name, *, cache=True):
+        handlers = resolve(name, cache=cache)
         if name == event_name:
             captured.set()
         return handlers
@@ -272,7 +272,7 @@ async def test_nested_parallel_graphs_and_request_reply_drain_a_full_queue(
             f"boundary.tool.reply.{key}", point=point, time_out=2,
         ) as waiter:
             await core._event_pipe.post_event(
-                event_type=EventType.TRANSIENT, event_name="boundary.tool.request", context=key,
+                event_type=EventType.DEFAULT, event_name="boundary.tool.request", context=key,
             )
             reply = await waiter.wait()
         return {"value": reply.context}

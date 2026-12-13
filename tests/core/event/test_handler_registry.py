@@ -747,7 +747,7 @@ async def test_publish_does_not_resolve_but_dequeue_uses_latest_registration(run
             calls.append("late")
         await loop.start()
         await wait_for_dispatch(loop)
-        resolve.assert_called_once_with("event.one")
+        resolve.assert_called_once_with("event.one", cache=True)
     assert calls == ["late", "first"]
     assert registry.cached_chain["event.one"] == ["late", "first"]
 

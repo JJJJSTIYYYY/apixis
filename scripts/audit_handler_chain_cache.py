@@ -39,17 +39,17 @@ class CountingRegistry(ApixHandlerRegistry):
         self.builds = Counter()
         self.snapshots = 0
 
-    def get_subscription_chain_for_event(self, event_name):
+    def get_subscription_chain_for_event(self, event_name, *, cache=True):
         self.lookups[event_name] += 1
-        return super().get_subscription_chain_for_event(event_name)
+        return super().get_subscription_chain_for_event(event_name, cache=cache)
 
     def _resolve_handler_chain(self, event_name):
         self.builds[event_name] += 1
         return super()._resolve_handler_chain(event_name)
 
-    def get_handlers_for_event(self, event_name):
+    def get_handlers_for_event(self, event_name, *, cache=True):
         self.snapshots += 1
-        return super().get_handlers_for_event(event_name)
+        return super().get_handlers_for_event(event_name, cache=cache)
 
     def metrics(self):
         lookups, builds = sum(self.lookups.values()), sum(self.builds.values())
@@ -176,7 +176,7 @@ async def runtime_audit(results):
 
     core._handler_registry.register_handler(handler("receiver", ["runtime.*"], callback=receive))
     for index in range(32768):
-        await core._event_pipe.post_event(event_type=EventType.TRANSIENT, event_name=f"runtime.{index % 32}")
+        await core._event_pipe.post_event(event_type=EventType.DEFAULT, event_name=f"runtime.{index % 32}")
     await drain(core)
     assert sum(received.values()) == 32768
     assert len(core._handler_registry.builds) == 32
@@ -186,7 +186,7 @@ async def runtime_audit(results):
     original = core._handler_registry.cached_chain["runtime.0"]
     await stop_core()
     await start_core()
-    await core._event_pipe.post_event(event_type=EventType.TRANSIENT, event_name="runtime.0")
+    await core._event_pipe.post_event(event_type=EventType.DEFAULT, event_name="runtime.0")
     await drain(core)
     assert core._handler_registry.cached_chain["runtime.0"] is original
     assert core._handler_registry.builds["runtime.0"] == 1
@@ -221,12 +221,12 @@ async def runtime_audit(results):
     core = await fresh_runtime()
 
     async def respond(event):
-        await core._event_pipe.post_event(event_type=EventType.TRANSIENT, event_name="reply.fixed")
+        await core._event_pipe.post_event(event_type=EventType.DEFAULT, event_name="reply.fixed")
 
     core._handler_registry.register_handler(handler("respond", ["request.fixed"], callback=respond))
     for _ in range(512):
         async with expect_event("reply.fixed", point="processed", time_out=10) as waiter:
-            await core._event_pipe.post_event(event_type=EventType.TRANSIENT, event_name="request.fixed")
+            await core._event_pipe.post_event(event_type=EventType.DEFAULT, event_name="request.fixed")
             await waiter.wait()
     await drain(core)
     assert core._handler_registry.builds == {"request.fixed": 1, "reply.fixed": 1}

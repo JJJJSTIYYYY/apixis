@@ -216,7 +216,7 @@ async def test_saturated_handlers_can_publish_follow_up_events(runtime, wait_for
         await release.wait()
         for index in range(4):
             await pipe.post_event(
-                event_type=EventType.WORKFLOW,
+                event_type=EventType.TRANSIENT,
                 event_name=f"child.{event.event_name}.{index}",
             )
         completed.append(event.event_name)
@@ -226,7 +226,7 @@ async def test_saturated_handlers_can_publish_follow_up_events(runtime, wait_for
         completed.append(event.event_name)
 
     for index in range(EVENT_CAPACITY):
-        await pipe.post_event(event_type=EventType.WORKFLOW, event_name=f"parent.{index}")
+        await pipe.post_event(event_type=EventType.TRANSIENT, event_name=f"parent.{index}")
     await asyncio.wait_for(entered.wait(), 1)
     # One event waits for a permit; the remaining events fill the only queue.
     await pipe.post_event(event_type=EventType.INFO, event_name="waiting")
@@ -342,7 +342,7 @@ async def test_task_creation_failure_does_not_block_later_events(runtime, monkey
         completed.append(event.event_name)
 
     for index in range(4):
-        await pipe.post_event(event_type=EventType.INFO, event_name=f"work.{index}")
+        await pipe.post_event(event_type=EventType.TRANSIENT, event_name=f"work.{index}")
     await wait_for_dispatch(loop)
     await asyncio.wait_for(loop.stop(), 1)
     assert failed
@@ -410,7 +410,8 @@ async def test_idle_consumer_does_not_block_the_next_handler(runtime, wait_for_d
 
 
 @pytest.mark.parametrize("runtime", [1, 2, 4], indirect=True)
-async def test_event_saturation_applies_backpressure_to_external_producers(runtime, request):
+@pytest.mark.parametrize("event_type", [EventType.INFO, EventType.TRANSIENT])
+async def test_event_saturation_applies_backpressure_to_external_producers(runtime, request, event_type):
     """Occupied event slots leave one pending event and a bounded queue."""
     pipe, loop = runtime
     capacity = request.node.callspec.params["runtime"]
@@ -433,7 +434,7 @@ async def test_event_saturation_applies_backpressure_to_external_producers(runti
 
     async def produce():
         for index in range(count):
-            await pipe.post_event(event_type=EventType.INFO, event_name=f"work.{index}")
+            await pipe.post_event(event_type=event_type, event_name=f"work.{index}")
 
     producer = asyncio.create_task(produce())
     try:
@@ -445,9 +446,9 @@ async def test_event_saturation_applies_backpressure_to_external_producers(runti
         assert not producer.done()
         assert active == capacity
         assert completed == 0
-        assert factory.get_event_registry().get_registered_events() == frozenset(
-            f"work.{index}" for index in range(capacity)
-        )
+        expected = (frozenset(f"work.{index}" for index in range(capacity))
+                    if event_type != EventType.TRANSIENT else frozenset())
+        assert factory.get_event_registry().get_registered_events() == expected
         release.set()
         await asyncio.wait_for(producer, 1)
         await asyncio.wait_for(finished.wait(), 1)
@@ -634,7 +635,7 @@ async def test_stop_and_restart_preserve_queued_events(runtime, wait_for_dispatc
 
     await loop.stop()
     for index in range(pipe.maxsize):
-        await pipe.post_event(event_type=EventType.INFO, event_name=f"queued.{index}")
+        await pipe.post_event(event_type=EventType.TRANSIENT, event_name=f"queued.{index}")
     await loop.stop()
     assert pipe.full()
     assert completed == []
@@ -670,7 +671,7 @@ async def test_stop_core_preserves_active_work_and_full_queue(
         assert not pipe.closed
         assert not loop.is_running
         for index in range(pipe.maxsize):
-            await pipe.post_event(event_type=EventType.INFO, event_name=f"queued.{index}")
+            await pipe.post_event(event_type=EventType.TRANSIENT, event_name=f"queued.{index}")
         assert pipe.full()
         await factory.stop_core()
         assert pipe.full()
