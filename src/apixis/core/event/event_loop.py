@@ -37,7 +37,7 @@ class ApixEventLoop:
 
         self._event_consumer_task: asyncio.Task[None] | None = None
         self._dispatch_tasks: dict[asyncio.Task, ApixEvent] = {}
-        self._background_handler_tasks: dict[asyncio.Task, ApixEvent] = {}
+        self._background_handler_tasks: dict[asyncio.Task, ApixEventHandler] = {}
 
         # An event may already be dequeued while waiting for foreground
         # dispatch capacity. Keep the event and its captured handler references
@@ -55,14 +55,15 @@ class ApixEventLoop:
 
     def cancel_in_flight(self) -> None:
         """Cancel foreground/background work without interrupting existing cleanup."""
-        for tasks in (self._dispatch_tasks, self._background_handler_tasks):
-            for task, event in tasks.items():
-                if task.done():
-                    continue
-                if tasks is self._dispatch_tasks:
-                    event.cancelled = True
-                if not task.cancelling():
-                    task.cancel()
+        for task, event in self._dispatch_tasks.items():
+            if task.done():
+                continue
+            event.cancelled = True
+            if not task.cancelling():
+                task.cancel()
+        for task in self._background_handler_tasks:
+            if not task.done() and not task.cancelling():
+                task.cancel()
 
     def get_status(self) -> EventLoopStatus:
         """Read tracked work on the runtime loop without starting consumption."""
@@ -153,6 +154,8 @@ class ApixEventLoop:
         # its current dispatch task. Stopping completes that ownership handoff.
         self.cancel_in_flight()
         if self._pending_dispatch is not None:
+            for handler in self._pending_dispatch[1]:
+                handler._release_reference()
             self._pending_dispatch = None
             self._event_pipe.task_done()
         await self._event_pipe.clear()
@@ -197,6 +200,8 @@ class ApixEventLoop:
                         )
                         continue
                     self._pending_dispatch = event, handler_chain
+                    for handler in handler_chain:
+                        handler._in_flight += 1
 
                 # If cancellation happens here, the event and its handlers
                 # remain pending and will be resumed by the next consumer.
@@ -236,6 +241,9 @@ class ApixEventLoop:
                         raise
 
                 except BaseException as exc:
+                    for handler in handler_chain:
+                        handler._release_reference()
+                    handler_chain.clear()
                     chain.closed = True
                     if chain.held:
                         self._event_semaphore.release()
@@ -253,13 +261,15 @@ class ApixEventLoop:
 
                 else:
                     self._dispatch_tasks[task] = event
-                    task.add_done_callback(partial(self._on_dispatch_done, chain=chain))
+                    task.add_done_callback(partial(
+                        self._on_dispatch_done, chain=chain, handlers=handler_chain,
+                    ))
                     self._event_pipe.task_done()
 
                 finally:
                     # The dispatch task owns these references. Drop the
                     # consumer's copies before the next dequeue.
-                    event = handler_chain = execution_context = task = None
+                    event = handler_chain = handler = execution_context = task = None
 
         except asyncio.CancelledError:
             Logger.info("Event loop cancelled.")
@@ -321,9 +331,18 @@ class ApixEventLoop:
                 f"Dispatch failed: {type(exc).__name__}: "
                 f"{exc}\n{traceback.format_exc()}"
             )
+        finally:
+            if chain is not None:
+                for handler in handler_chain:
+                    handler._release_reference()
+                # This snapshot belongs to the dispatch. Clearing it lets
+                # the Task callback cover unstarted cancellation without
+                # decrementing twice or retaining completed handlers.
+                handler_chain.clear()
 
     def _on_dispatch_done(
         self, task: asyncio.Task, *, chain: HandlerChainToken,
+        handlers: list[ApixEventHandler],
     ) -> None:
         """Close the chain and release its permit only if it still owns one."""
         chain.closed = True
@@ -335,6 +354,9 @@ class ApixEventLoop:
             self._event_semaphore.release()
             chain.held = False
         self._dispatch_tasks.pop(task)
+        for handler in handlers:
+            handler._release_reference()
+        handlers.clear()
 
         if not task.cancelled():
             error = task.exception()
@@ -372,16 +394,18 @@ class ApixEventLoop:
         # the context also prevents their event publishing from releasing or
         # reacquiring a foreground event slot.
         token = handler_chain_token_context.set(None)
+        handler._in_flight += 1
 
         try:
             task = asyncio.create_task(coroutine)
         except BaseException:
+            handler._release_reference()
             coroutine.close()
             raise
         finally:
             handler_chain_token_context.reset(token)
 
-        self._background_handler_tasks[task] = event
+        self._background_handler_tasks[task] = handler
         task.add_done_callback(self._on_background_handler_done)
 
     def _on_background_handler_done(
@@ -389,7 +413,8 @@ class ApixEventLoop:
         task: asyncio.Task,
     ) -> None:
         """Remove a completed background handler task."""
-        self._background_handler_tasks.pop(task)
+        handler = self._background_handler_tasks.pop(task)
+        handler._release_reference()
         if not task.cancelled():
             error = task.exception()
             if error is not None:

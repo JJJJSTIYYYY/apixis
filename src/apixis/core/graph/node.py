@@ -97,6 +97,8 @@ class BaseNode(ABC):
         of the caller still propagates if a single task suppresses it. If one
         task fails or the caller is cancelled, every unfinished sibling is
         cancelled and awaited before the original exception is propagated.
+        Already-cancelling children keep their cleanup; further caller
+        cancellation is deferred until every child has exited.
         """
         try:
             if len(tasks) == 1:
@@ -109,12 +111,17 @@ class BaseNode(ABC):
             return await asyncio.gather(*tasks)
         except BaseException:
             for task in tasks:
-                if not task.done():
+                if not task.done() and not task.cancelling():
                     task.cancel()
-            await asyncio.gather(
-                *tasks,
-                return_exceptions=True,
-            )
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
+            cancelled = None
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError as exc:
+                    cancelled = exc
+            if cancelled is not None:
+                raise cancelled
             raise
 
 

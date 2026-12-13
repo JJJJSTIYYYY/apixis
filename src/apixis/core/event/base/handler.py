@@ -27,12 +27,13 @@ class ApixEventHandler:
     ``group`` defaults to ``"global"`` and identifies indexed batch removals.
     """
 
-    __slots__ = (
+    _CONFIG_FIELDS = (
         "_id", "_name", "_group", "_subscribe", "_filter_event", "_core_func",
         "_on_accepted", "_on_has_error", "_on_error", "_on_cancelled",
         "_stop_when_error", "_timeout", "_background", "_priority",
         "_between_handlers", "_register_order",
     )
+    __slots__ = (*_CONFIG_FIELDS, "_in_flight", "_drained", "_on_drained")
 
     _id: str
     _name: str
@@ -86,6 +87,29 @@ class ApixEventHandler:
         self._filter_event: tuple[str, ...] = ()
         self._priority: float | None = None
         self._between_handlers: tuple[str | None, str | None] | None = None
+        self._in_flight = 0
+        self._drained: asyncio.Future[None] | None = None
+        self._on_drained: Callable[[Self], object] | None = None
+
+    def _release_reference(self) -> None:
+        """Release one captured chain or background task's ownership."""
+        self._in_flight -= 1
+        if self._in_flight == 0:
+            callback = self._on_drained
+            if callback is not None:
+                self._on_drained = None
+                callback(self)
+            future = self._drained
+            if future is not None:
+                self._drained = None
+                future.set_result(None)
+
+    async def _wait_drained(self) -> None:
+        """Wait without allowing caller cancellation to cancel shared completion."""
+        if self._in_flight:
+            if self._drained is None:
+                self._drained = asyncio.get_running_loop().create_future()
+            await asyncio.shield(self._drained)
 
     @property
     def __name__(self) -> str:

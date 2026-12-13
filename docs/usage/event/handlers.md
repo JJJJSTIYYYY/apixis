@@ -213,6 +213,69 @@ handler 的 group 默认为 `"global"`，必须是非空字符串。名称在整
 
 等待器的临时监听也在默认 `"global"` 组。`unsubscribe(group="global")` 会一并移除这些监听，但不会主动结束等待结果；仍未完成的等待可能继续挂起，直到固定超时、主动取消或 core 关闭。应用宜为业务 handler 指定独立组，只按该组清理。已经出队捕获的临时监听仍适用于其原事件。
 
+## 异步注销与资源释放
+
+同步注销后，已经出队的事件仍会使用旧处理器。释放处理器所需资源前，可调用以下异步接口；返回值均为 `None`：
+
+| 调用 | 移除并等待的范围 |
+| --- | --- |
+| `await aunsubscribe(name, missing_ok=True)` | 指定名称的当前登记及仍在途的旧登记 |
+| `await aunsubscribe(group="workers", missing_ok=True)` | 指定精确分组的当前登记及仍在途的旧登记 |
+| `await aunhandle(obj, missing_ok=True)` | 对象通过 `handles()` 声明的当前及仍在途的旧登记 |
+| `await aunhandle(obj.method, missing_ok=True)` | 该对象对应方法的声明登记，包括仍在途的旧登记 |
+
+异步接口在首次挂起之前移除当前登记，已经捕获的链继续执行。正常返回保证目标处理器的前台链、取消通知和后台任务全部结束；即使后台任务在注销后才由旧链创建，也包含在等待范围内。尚未出队的事件不会再捕获这些登记。不等待其他处理器的后台任务、后续发布的事件或处理器自行创建的任务。
+
+此前通过同步注销、同名替换或被取消的异步注销移除的普通登记，只要仍在途，就能被相同名称、分组或原声明归属找到。因而可取消本次等待后重试；等待取消不会取消事件执行或其他调用者。仅正常返回表示可以释放资源。`missing_ok=False` 时，当前和仍在途的旧登记均不存在才抛出 `EventHandlerNotRegisteredError`。
+
+资源释放应在所属事件循环的外部生命周期任务中安排，先等待注销完成，再停止消费。`stop_core()` 会保留已捕获但还未启动的事件；停止后等待这类事件，可能一直持续到重新启动或关闭。handler 不能直接等待自身注销，也不能等待一个正在注销自身的子任务，否则双方会相互等待。接口不额外检测这些执行上下文，任务依赖由应用安排；handler 可以等待与自己没有完成依赖的其他处理器注销。
+
+本次移除之后新安装的登记不属于等待范围；应用应协调重新注册与资源释放。`aunhandle()` 不影响同一绑定方法通过 `subscribe()` 手工安装的登记，也不调用业务资源清理。
+
+图的调用终态与节点退出也是不同的条件。`graph.abort()`、`graph.decompose()` 和 stream 关闭可以先结束调用，正在运行的节点仍可能继续。释放节点专属资源前，应发出图终止信号并让节点按业务协议退出，再等待 `aunsubscribe(group=graph.handler_group)`；也可以由外部生命周期任务等待所属 core 关闭。单独注销图分发 handler 不会自动完成 `invoke()` 或 `stream()`。节点在清理中等待正在汇合它的 core 关闭，也会形成等待环；这些依赖及验证结果见[生命周期集成验证](../../testing/2026-12-13-unsubscription-lifecycle.md)。
+
+下面是完整的对象资源释放示例：
+
+```python
+import asyncio
+
+from apixis import (
+    aunhandle, close_core, create_core, handle, handles,
+    post_and_wait, start_core, subscriber,
+)
+
+
+@subscriber(init=False)
+class Worker:
+    def __init__(self):
+        self.closed = False
+
+    @handles("work.ready", background=True)
+    async def process(self, event):
+        await asyncio.sleep(0)
+        assert not self.closed
+
+    async def close(self):
+        await aunhandle(self)
+        self.closed = True  # 此处可关闭连接、文件等专属资源。
+
+
+async def main():
+    create_core()
+    try:
+        worker = Worker()
+        handle(worker)
+        await start_core()
+        await post_and_wait(event_name="work.ready")
+        await worker.close()  # 等待后台处理，而 post_and_wait 只等待前台链。
+    finally:
+        await close_core()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
 ## 对象订阅
 
 `handles` 只声明订阅，不包装原方法，也不访问 core。`subscriber` 的 `init: bool` 参数默认为 `True`；`@subscriber`、`@subscriber()` 和 `@subscriber(init=True)` 均包装类的 `__init__`，在完整初始化正常返回后，将声明的方法绑定到该对象并同步注册。类可以在创建 core 之前定义；构造需要自动注册的对象前，必须先调用 `create_core()`。`@subscriber(init=False)` 允许先构造对象，再由使用者调用 `handle(obj)` 注册。

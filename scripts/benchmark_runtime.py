@@ -335,6 +335,33 @@ async def run_worker(args):
         return {"seconds": finished - started, "operations": 2048,
                 "roundtrips_per_second": 2048 / (finished - started)}
 
+    async def fanout_round(core, handlers, *, background=False):
+        """Measure short callbacks and reference ownership on long/background chains."""
+        registry = factory.get_handler_registry()
+        registry.clear()
+        observed = 0
+
+        async def receive(event):
+            nonlocal observed
+            observed += 1
+
+        for index in range(handlers):
+            entry = new_handler(f"fanout_{index}", "benchmark.fanout", receive)
+            entry._background = background
+            registry.register_handler(entry)
+        started = time.perf_counter()
+        for _ in range(args.events):
+            await subscription.post_event(event_name="benchmark.fanout")
+        await drain(core)
+        if background:
+            await asyncio.gather(*factory.get_event_loop()._background_handler_tasks)
+        seconds = time.perf_counter() - started
+        operations = args.events * handlers
+        assert observed == operations
+        return {"seconds": seconds, "operations": operations,
+                "events_per_second": args.events / seconds,
+                "handler_calls_per_second": operations / seconds}
+
     async def mixed_wait_round(core, waiting_percent, *, audit=False):
         """Churn real waits on the same event as persistent normal subscriptions.
 
@@ -536,6 +563,22 @@ async def run_worker(args):
             rounds.append(await request_reply_round(core))
         report["scenarios"]["event/request-reply"] = {
             "workload": {"roundtrips": 2048}, "capacity": 128, "rounds": rounds,
+        }
+    for name, handlers, background in (
+        ("event/fanout-16", 16, False),
+        ("event/fanout-64", 64, False),
+        ("event/background-16", 16, True),
+    ):
+        if not wanted(name):
+            continue
+        await fanout_round(core, handlers, background=background)
+        rounds = []
+        for _ in range(args.repeats):
+            gc.collect()
+            rounds.append(await fanout_round(core, handlers, background=background))
+        report["scenarios"][name] = {
+            "workload": {"events": args.events, "handlers": handlers, "background": background},
+            "capacity": 128, "rounds": rounds,
         }
     if wanted("event/getter"):
         getter_round(core)

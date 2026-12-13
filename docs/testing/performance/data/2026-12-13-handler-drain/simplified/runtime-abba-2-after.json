@@ -1,0 +1,442 @@
+{
+  "environment": {
+    "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "gc_enabled": true,
+    "asyncio_debug": false,
+    "gc_thresholds": [
+      700,
+      10,
+      10
+    ],
+    "source_sha256_excluding_version": "3da984b7a13e8ec8eea2454acaa7cd7b41083a8aa9f39cc240a3476d6660d538",
+    "driver_sha256": "551a94469cb7e2920da8aa5f46d2be078b55196b6352f31cbff926d8d74aa1cf",
+    "logging": "ERROR",
+    "loop_lag_probe_interval_ms": 1
+  },
+  "scenarios": {
+    "graph/shared-chain": {
+      "workload": {
+        "count": 512,
+        "nodes": 16,
+        "state": "visits"
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.4439072080422193,
+          "build_seconds": 9.595800656825304e-05,
+          "cpu_seconds": 0.33065300000000003,
+          "gc_collections": 104,
+          "prepare_seconds": 0.001413416990544647,
+          "execute_seconds": 0.4423978330451064,
+          "nodes_per_second": 18454.307232652263,
+          "execute_nodes_per_second": 18517.269724430935,
+          "latency_p50_ms": 438.1533330306411,
+          "latency_p95_ms": 442.04245804576203,
+          "latency_p99_ms": 442.2730410005897,
+          "loop_lag_max_ms": 3.7449999945238233,
+          "loop_lag_p95_ms": 0.1235419767908752,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.4537096249987371,
+          "build_seconds": 7.804197957739234e-05,
+          "cpu_seconds": 0.3398469999999999,
+          "gc_collections": 104,
+          "prepare_seconds": 0.0014212910318747163,
+          "execute_seconds": 0.452210291987285,
+          "nodes_per_second": 18055.601090725817,
+          "execute_nodes_per_second": 18115.465625515524,
+          "latency_p50_ms": 447.9137089801952,
+          "latency_p95_ms": 451.8524589948356,
+          "latency_p99_ms": 452.08737498614937,
+          "loop_lag_max_ms": 3.866791957989335,
+          "loop_lag_p95_ms": 0.11920800898224115,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.4446389999939129,
+          "build_seconds": 8.437503129243851e-05,
+          "cpu_seconds": 0.3312839999999999,
+          "gc_collections": 104,
+          "prepare_seconds": 0.0014135839883238077,
+          "execute_seconds": 0.44314104097429663,
+          "nodes_per_second": 18423.934922739907,
+          "execute_nodes_per_second": 18486.213739059112,
+          "latency_p50_ms": 438.83104098495096,
+          "latency_p95_ms": 442.7654159953818,
+          "latency_p99_ms": 443.0094999843277,
+          "loop_lag_max_ms": 3.898249997291714,
+          "loop_lag_p95_ms": 0.12170802801847458,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.4388809170341119,
+          "build_seconds": 8.204201003536582e-05,
+          "cpu_seconds": 0.32580200000000015,
+          "gc_collections": 104,
+          "prepare_seconds": 0.0014302920317277312,
+          "execute_seconds": 0.4373685829923488,
+          "nodes_per_second": 18665.65549343144,
+          "execute_nodes_per_second": 18730.197637774334,
+          "latency_p50_ms": 433.13954095356166,
+          "latency_p95_ms": 437.0178749668412,
+          "latency_p99_ms": 437.24574998486787,
+          "loop_lag_max_ms": 3.8915830082260072,
+          "loop_lag_p95_ms": 0.1234590308740735,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.435744833026547,
+          "build_seconds": 8.408300345763564e-05,
+          "cpu_seconds": 0.32270299999999996,
+          "gc_collections": 104,
+          "prepare_seconds": 0.0014154580421745777,
+          "execute_seconds": 0.43424529198091477,
+          "nodes_per_second": 18799.993434462405,
+          "execute_nodes_per_second": 18864.913797062054,
+          "latency_p50_ms": 429.97141694650054,
+          "latency_p95_ms": 433.89391695382074,
+          "latency_p99_ms": 434.12299995543435,
+          "loop_lag_max_ms": 3.7362079601734877,
+          "loop_lag_p95_ms": 0.1217919634655118,
+          "completed": 512,
+          "node_executions": 8192
+        }
+      ]
+    },
+    "graph/shared-parallel": {
+      "workload": {
+        "count": 512,
+        "nodes": 16,
+        "state": "visits",
+        "width": 4
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.1454154159873724,
+          "build_seconds": 7.37080117687583e-05,
+          "cpu_seconds": 0.143386,
+          "gc_collections": 269,
+          "prepare_seconds": 0.0013997919741086662,
+          "execute_seconds": 0.14394191600149497,
+          "nodes_per_second": 56335.15500661483,
+          "execute_nodes_per_second": 56911.84491329765,
+          "latency_p50_ms": 140.22179105086252,
+          "latency_p95_ms": 143.55683303438127,
+          "latency_p99_ms": 143.8485830440186,
+          "loop_lag_max_ms": 6.910666998010129,
+          "loop_lag_p95_ms": 6.5792499808594584,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.1469016670016572,
+          "build_seconds": 6.7666987888515e-05,
+          "cpu_seconds": 0.14484200000000014,
+          "gc_collections": 269,
+          "prepare_seconds": 0.0013828750234097242,
+          "execute_seconds": 0.14545112499035895,
+          "nodes_per_second": 55765.19427725478,
+          "execute_nodes_per_second": 56321.32443487801,
+          "latency_p50_ms": 141.71783300116658,
+          "latency_p95_ms": 145.06095799151808,
+          "latency_p99_ms": 145.35729098133743,
+          "loop_lag_max_ms": 7.664750039111823,
+          "loop_lag_p95_ms": 7.150417019147426,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.14608729199972004,
+          "build_seconds": 7.208395982161164e-05,
+          "cpu_seconds": 0.14406100000000022,
+          "gc_collections": 269,
+          "prepare_seconds": 0.001401540997903794,
+          "execute_seconds": 0.14461366704199463,
+          "nodes_per_second": 56076.061701627674,
+          "execute_nodes_per_second": 56647.48130355556,
+          "latency_p50_ms": 140.86225000210106,
+          "latency_p95_ms": 144.22829204704612,
+          "latency_p99_ms": 144.52245901338756,
+          "loop_lag_max_ms": 7.320083037484437,
+          "loop_lag_p95_ms": 6.61941705038771,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.14495883299969137,
+          "build_seconds": 7.524999091401696e-05,
+          "cpu_seconds": 0.14293600000000017,
+          "gc_collections": 269,
+          "prepare_seconds": 0.0013964170357212424,
+          "execute_seconds": 0.1434871659730561,
+          "nodes_per_second": 56512.596234942386,
+          "execute_nodes_per_second": 57092.214097658645,
+          "latency_p50_ms": 139.70900001004338,
+          "latency_p95_ms": 143.0919579579495,
+          "latency_p99_ms": 143.3889580075629,
+          "loop_lag_max_ms": 6.943916960153729,
+          "loop_lag_p95_ms": 6.629042036365718,
+          "completed": 512,
+          "node_executions": 8192
+        },
+        {
+          "seconds": 0.1458801669650711,
+          "build_seconds": 6.95830094628036e-05,
+          "cpu_seconds": 0.1438349999999997,
+          "gc_collections": 269,
+          "prepare_seconds": 0.0013912919675931334,
+          "execute_seconds": 0.14441929198801517,
+          "nodes_per_second": 56155.68017523215,
+          "execute_nodes_per_second": 56723.723591442504,
+          "latency_p50_ms": 140.63658303348348,
+          "latency_p95_ms": 144.02025000890717,
+          "latency_p99_ms": 144.3222920061089,
+          "loop_lag_max_ms": 6.908333045430481,
+          "loop_lag_p95_ms": 6.685584026854485,
+          "completed": 512,
+          "node_executions": 8192
+        }
+      ]
+    },
+    "event/cached-pipe": {
+      "workload": {
+        "events": 16384,
+        "queue_capacity": 65536
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.11092708399519324,
+          "publish_seconds": 0.039305999991483986,
+          "operations": 16384,
+          "events_per_second": 147700.62828578422
+        },
+        {
+          "seconds": 0.10829908296000212,
+          "publish_seconds": 0.03850908298045397,
+          "operations": 16384,
+          "events_per_second": 151284.7528547501
+        },
+        {
+          "seconds": 0.10850304097402841,
+          "publish_seconds": 0.038566040981095284,
+          "operations": 16384,
+          "events_per_second": 151000.3761454181
+        },
+        {
+          "seconds": 0.1104738749563694,
+          "publish_seconds": 0.039071874984074384,
+          "operations": 16384,
+          "events_per_second": 148306.556699226
+        },
+        {
+          "seconds": 0.11104483401868492,
+          "publish_seconds": 0.039364208991173655,
+          "operations": 16384,
+          "events_per_second": 147544.0090913473
+        }
+      ]
+    },
+    "event/global-post": {
+      "workload": {
+        "events": 16384,
+        "queue_capacity": 65536
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.11150816699955612,
+          "publish_seconds": 0.03994487499585375,
+          "operations": 16384,
+          "events_per_second": 146930.94183913202
+        },
+        {
+          "seconds": 0.11188191699329764,
+          "publish_seconds": 0.040303084009792656,
+          "operations": 16384,
+          "events_per_second": 146440.1079307704
+        },
+        {
+          "seconds": 0.11083370802225545,
+          "publish_seconds": 0.04009620798751712,
+          "operations": 16384,
+          "events_per_second": 147825.06416468613
+        },
+        {
+          "seconds": 0.10966970800654963,
+          "publish_seconds": 0.03987162502016872,
+          "operations": 16384,
+          "events_per_second": 149394.03320943943
+        },
+        {
+          "seconds": 0.11039079102920368,
+          "publish_seconds": 0.03984320804011077,
+          "operations": 16384,
+          "events_per_second": 148418.17734294198
+        }
+      ]
+    },
+    "event/request-reply": {
+      "workload": {
+        "roundtrips": 2048
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.18593408301239833,
+          "operations": 2048,
+          "roundtrips_per_second": 11014.656198688632
+        },
+        {
+          "seconds": 0.18593845900613815,
+          "operations": 2048,
+          "roundtrips_per_second": 11014.396972776847
+        },
+        {
+          "seconds": 0.18029820802621543,
+          "operations": 2048,
+          "roundtrips_per_second": 11358.959262103259
+        },
+        {
+          "seconds": 0.17955458303913474,
+          "operations": 2048,
+          "roundtrips_per_second": 11406.002371733553
+        },
+        {
+          "seconds": 0.18052145797992125,
+          "operations": 2048,
+          "roundtrips_per_second": 11344.911695914796
+        }
+      ]
+    },
+    "event/fanout-16": {
+      "workload": {
+        "events": 16384,
+        "handlers": 16,
+        "background": false
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.21049854101147503,
+          "operations": 262144,
+          "events_per_second": 77834.26869028441,
+          "handler_calls_per_second": 1245348.2990445506
+        },
+        {
+          "seconds": 0.2123340829857625,
+          "operations": 262144,
+          "events_per_second": 77161.42302551864,
+          "handler_calls_per_second": 1234582.7684082983
+        },
+        {
+          "seconds": 0.21021716599352658,
+          "operations": 262144,
+          "events_per_second": 77938.44961502586,
+          "handler_calls_per_second": 1247015.1938404138
+        },
+        {
+          "seconds": 0.2090224580024369,
+          "operations": 262144,
+          "events_per_second": 78383.92178800704,
+          "handler_calls_per_second": 1254142.7486081126
+        },
+        {
+          "seconds": 0.21040833398001269,
+          "operations": 262144,
+          "events_per_second": 77867.63808298756,
+          "handler_calls_per_second": 1245882.209327801
+        }
+      ]
+    },
+    "event/fanout-64": {
+      "workload": {
+        "events": 16384,
+        "handlers": 64,
+        "background": false
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.5213977080420591,
+          "operations": 1048576,
+          "events_per_second": 31423.229805755815,
+          "handler_calls_per_second": 2011086.7075683721
+        },
+        {
+          "seconds": 0.5246762500028126,
+          "operations": 1048576,
+          "events_per_second": 31226.87562075122,
+          "handler_calls_per_second": 1998520.039728078
+        },
+        {
+          "seconds": 0.5275661250343546,
+          "operations": 1048576,
+          "events_per_second": 31055.822621160693,
+          "handler_calls_per_second": 1987572.6477542843
+        },
+        {
+          "seconds": 0.5248395829694346,
+          "operations": 1048576,
+          "events_per_second": 31217.15764520407,
+          "handler_calls_per_second": 1997898.0892930606
+        },
+        {
+          "seconds": 0.5205843329895288,
+          "operations": 1048576,
+          "events_per_second": 31472.326310537574,
+          "handler_calls_per_second": 2014228.8838744047
+        }
+      ]
+    },
+    "event/background-16": {
+      "workload": {
+        "events": 16384,
+        "handlers": 16,
+        "background": true
+      },
+      "capacity": 128,
+      "rounds": [
+        {
+          "seconds": 0.8535752919851802,
+          "operations": 262144,
+          "events_per_second": 19194.557473536217,
+          "handler_calls_per_second": 307112.9195765795
+        },
+        {
+          "seconds": 0.8118362500099465,
+          "operations": 262144,
+          "events_per_second": 20181.409736014208,
+          "handler_calls_per_second": 322902.5557762273
+        },
+        {
+          "seconds": 0.7943460840033367,
+          "operations": 262144,
+          "events_per_second": 20625.77046698348,
+          "handler_calls_per_second": 330012.32747173565
+        },
+        {
+          "seconds": 0.7983399580116384,
+          "operations": 262144,
+          "events_per_second": 20522.585441929175,
+          "handler_calls_per_second": 328361.3670708668
+        },
+        {
+          "seconds": 0.8242816249839962,
+          "operations": 262144,
+          "events_per_second": 19876.701728390588,
+          "handler_calls_per_second": 318027.2276542494
+        }
+      ]
+    }
+  },
+  "memory": {}
+}

@@ -346,6 +346,54 @@ async def test_parallel_node_allows_caller_to_continue_after_previously_handled_
     ]
 
 
+@pytest.mark.parametrize("origin", ["failure", "cancellation"])
+async def test_repeated_caller_cancellation_preserves_parallel_branch_cleanup(origin):
+    started, cleaning, release = (asyncio.Event() for _ in range(3))
+    cleanup_cancellations, cleaned = [], []
+
+    async def first(state):
+        await started.wait()
+        if origin == "failure":
+            raise ValueError("branch failed")
+        await asyncio.Future()
+
+    async def second(state):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cleanup_cancellations.append(asyncio.current_task().cancelling())
+            cleaning.set()
+            await release.wait()
+            cleanup_cancellations.append(asyncio.current_task().cancelling())
+            cleaned.append(True)
+
+    execution = asyncio.create_task(ParallelNode([first, second]).execute({}))
+    try:
+        async with asyncio.timeout(2):
+            await started.wait()
+        if origin == "cancellation":
+            execution.cancel()
+        async with asyncio.timeout(2):
+            await cleaning.wait()
+        for _ in range(3):
+            execution.cancel()
+            done, _ = await asyncio.wait({execution}, timeout=0.001)
+            assert not done, "Caller returned before its branch cleanup finished."
+        assert cleaned == []
+        release.set()
+        _, pending = await asyncio.wait({execution}, timeout=2)
+        assert not pending, "Cleanup finished but cancellation did not complete."
+        assert execution.cancelled()
+        assert cleaned == [True]
+        assert cleanup_cancellations == [1, 1]
+    finally:
+        release.set()
+        if not execution.done():
+            execution.cancel()
+        await asyncio.gather(execution, return_exceptions=True)
+
+
 @pytest.mark.asyncio
 async def test_parallel_node_rejects_nested_command_lists():
     """Each parallel branch contributes exactly one command to the join."""

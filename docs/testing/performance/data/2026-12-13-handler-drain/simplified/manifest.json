@@ -1,0 +1,43 @@
+{
+  "date_local": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "patch_base_commit": "67f48eae0981871e1be855a8f125175e6d7929dd",
+  "before_source_sha256_excluding_version": "85bffd3a29126daef2768909c91124747b6d724ea2a998f58d66a8e5f33a81dd",
+  "after_source_sha256_excluding_version": "3da984b7a13e8ec8eea2454acaa7cd7b41083a8aa9f39cc240a3476d6660d538",
+  "runtime_driver_sha256": "551a94469cb7e2920da8aa5f46d2be078b55196b6352f31cbff926d8d74aa1cf",
+  "before_patch": "../final-implementation.patch.gz",
+  "before_patch_sha256": "4049b31dd46b10dd5a90add06506dfdd29554694f545965b834d1d92313d93c6",
+  "validation": {
+    "default_tests_passed": 1781,
+    "eager_debug_tests_passed": 646,
+    "abba_scenarios": 8,
+    "samples_per_revision_per_scenario": 10,
+    "reconstructed_source_matches": true
+  },
+  "artifacts": {
+    "implementation.patch.gz": {
+      "bytes": 9514,
+      "sha256": "8549e0a0ec112ac69b434a427959fcebe74675e791e60836b6eb782e60dfa98d"
+    },
+    "runtime-abba-1-before.json": {
+      "bytes": 14667,
+      "sha256": "d88fff747e7343592325973ee15a6f4002effb53cc4e8b59692dfc308f6f155f"
+    },
+    "runtime-abba-2-after.json": {
+      "bytes": 14668,
+      "sha256": "4ae6a8794cbaad3fea6a130c0c97d933889f917af368e37e205e40cb31f7b6a7"
+    },
+    "runtime-abba-3-after.json": {
+      "bytes": 14662,
+      "sha256": "f6b3422605e0a61b5cb2c435cdc191e16aba86ef1b9ff4b7f1b9e88a37d37651"
+    },
+    "runtime-abba-4-before.json": {
+      "bytes": 14671,
+      "sha256": "07893431113e23978136ba17d86524a30f927dccb95f719ef1606b6d6e3b66b7"
+    },
+    "runtime-abba.json": {
+      "bytes": 77637,
+      "sha256": "5b8339d6135d3fe41d8dca3c3dd931c99d70621368b93f9abb109fa66f8eb03d"
+    }
+  }
+}

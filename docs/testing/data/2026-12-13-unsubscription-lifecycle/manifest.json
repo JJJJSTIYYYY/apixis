@@ -1,0 +1,97 @@
+{
+  "date_local": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "base_commit": "67f48eae0981871e1be855a8f125175e6d7929dd",
+  "unfixed_source_sha256_excluding_version": "3da984b7a13e8ec8eea2454acaa7cd7b41083a8aa9f39cc240a3476d6660d538",
+  "fixed_source_sha256_excluding_version": "a9c5691e10a7be4b5ab3b28eef98160a2857c1f22dd9f7dba675d066662e0d7f",
+  "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "matrix": {
+    "dispatch_capacities": [
+      1,
+      2,
+      3
+    ],
+    "queue_capacities": [
+      1,
+      2,
+      3
+    ],
+    "task_factories": [
+      "default",
+      "eager"
+    ],
+    "integration_cases": 1044,
+    "scenario_families": {
+      "test_resource_stop_retry_and_reregistration_cycles": 144,
+      "test_core_close_waits_for_body_cleanup_notifications_and_waiter": 36,
+      "test_full_queue_pending_capture_drain_and_blocked_publisher": 72,
+      "test_waiter_lifecycle_does_not_release_captured_listener_ownership_early": 54,
+      "test_graph_termination_and_dispatch_drain_have_distinct_completion": 180,
+      "test_stream_aclose_returns_before_node_exit_but_drain_waits": 18,
+      "test_parallel_node_failure_joins_sibling_cleanup_before_drain": 180,
+      "test_interrupt_wait_and_owned_hook_drain_until_resolution_or_abort": 54,
+      "test_draining_graph_handler_does_not_complete_the_graph_invocation": 18,
+      "test_self_drain_dependency_requires_external_cancellation": 72,
+      "test_many_rpc_graphs_retire_replace_and_drain_with_shared_resources": 18,
+      "test_nested_graphs_keep_independent_drain_ownership": 36,
+      "test_core_close_drains_graph_captures_before_node_start": 108,
+      "test_unrelated_background_work_does_not_hold_foreground_resource_drain": 18,
+      "test_closed_core_graph_drain_cannot_affect_reused_namespace_on_new_core": 18,
+      "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it": 18
+    }
+  },
+  "results": {
+    "full": {
+      "tests": 2827,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "eager_debug": {
+      "tests": 1716,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "supplementary_debug_passed": 18,
+    "unique_eager_debug_cases": 1734,
+    "unfixed_negative_control": {
+      "tests": 10,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "test_files_sha256": {
+    "tests/integration/event/test_unsubscription_lifecycle.py": "27561bb464c4916c101f9fba225bd0296456dc011ad98f361017290616da93f8",
+    "tests/core/graph/test_node.py": "af19d5d5a3b153337fecea0fb98a1c03902496ba6232ffd8944dd527ec0cae0b",
+    "tests/core/event/test_async_unsubscription.py": "d310dc48f4d832a2cd51d7700bbf8b7e4104c09b7fe5763b863531e72ceb8ded",
+    "tests/conftest.py": "d79465d1593e0c775165d3015c2b3459519b43c19ce496bed33164cd76a18e74",
+    "conftest.py": "d97b82ad3418a0582706c2d775215c2c277aa5f490b5eab41d55e922573af916"
+  },
+  "artifacts": {
+    "eager-debug.xml.gz": {
+      "bytes": 15640,
+      "sha256": "ac1f1d1a5a9c7badd8933c58ca14b80bfbb273f116484facd33a41e7a638a280"
+    },
+    "full-final.xml.gz": {
+      "bytes": 32799,
+      "sha256": "f60d819653b8a96d4214c347c0e69ec8a1bb86654595fc391ed83cd5fa20f0a0"
+    },
+    "implementation.patch.gz": {
+      "bytes": 17196,
+      "sha256": "b5ce8b2697b6f0ef9691b3f84e533f2e3d96315bcc9db7eed07b4cba3b2c34f5"
+    },
+    "supplementary-debug.json": {
+      "bytes": 3984,
+      "sha256": "ef86f7925baf705bc1fb922257b877f711c3ebfcf7ddef820be77863e7f31fa1"
+    },
+    "unfixed-negative-control.xml.gz": {
+      "bytes": 704,
+      "sha256": "eeede618dd7b5d4b4ce8bede41667634cc351048850c41f7cf2d8297ece2c0d6"
+    }
+  },
+  "redaction": "JUnit archive normalizes hostname and replaces repository/home absolute paths with $REPO/$HOME. Test results, timestamps, names and assertion text otherwise retained.",
+  "reconstructed_source_matches": true
+}

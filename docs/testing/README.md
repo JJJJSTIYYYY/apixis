@@ -38,6 +38,10 @@ CI 的整个测试 job 限时 30 分钟，默认测试与安装后测试步骤�
 
 等待器回归覆盖单 Future 固定期限、无读取者时的终态清理、predicate、取消传播及清理先于许可恢复。graph 压力测试中的直接等待和终态重读沿用同一语义。
 
+`tests/core/event/test_async_unsubscription.py` 对默认和 eager Task 工厂分别验证异步注销的资源释放边界，包括 pending、后台任务、取消通知、同步注销后补等和取消后重试。最初实现的完整验证命令与 28 场景配对测量见[2026-12-13 复测记录](./performance/2026-12-13-handler-drain.md)，后续计数集中到事件循环的验证见[简化版复测](./performance/2026-12-13-handler-drain-simplified.md)。
+
+`tests/integration/event/test_unsubscription_lifecycle.py` 将默认/eager 调度与派发、队列容量 `1/2/3` 交叉组合，覆盖 core、graph、stream、waiter 和应用资源的 1044 个生命周期场景。用 `asyncio.wait()` 观察目标任务自行完成，另设进程 watchdog；不把测试超时注入的取消当作操作完成。用例、真实缺陷与调用边界见[异步注销生命周期验证](./2026-12-13-unsubscription-lifecycle.md)。
+
 ```bash
 APIXIS_STRESS_GRAPHS=4 APIXIS_STRESS_CALLS=6 APIXIS_STRESS_TIMEOUT=60 \
   uv run --no-sync pytest --asyncio-debug \
@@ -58,6 +62,7 @@ pytest-asyncio 使用自身配置创建事件循环。通过 `--asyncio-debug` �
 
 | 记录 | 验证范围与结果 | 源码范围 |
 | --- | --- | --- |
+| [2026-12-13 异步注销生命周期](./2026-12-13-unsubscription-lifecycle.md) | 全量 2827；生命周期矩阵 1044；debug/eager 1716 + 18 | 本轮冻结源码与测试指纹见报告；修复 graph 子任务清理的重复取消 |
 | [2026-11-20 显式生命周期验证](./performance/2026-11-20-runtime-lifecycle.md) | debug 全量 1461 项；eager 专项 83 项；小规模图负载 13 项 | 报告 validation 中的阶段性源码指纹 |
 | [2026-11-21 生命周期性能复测](./performance/2026-11-21-lifecycle-recheck.md) | 主对照 25 项；独立复测 5 项；缓存 13 场景及 2 项重注册检查 | `f09f638` 与冻结 after；after 指纹与 `a93d34e` 一致，不含版本文件 |
 | [2026-11-22 全量诊断](../audits/2026-11-22-full-code-review.md#范围与验证) | 初始 debug 全量 1552 项；eager 专项 182 项；生命周期矩阵 972 组 | `a93d34e`；后续修复结果在原报告分别列出 |

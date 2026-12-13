@@ -20,6 +20,7 @@ from apixis import GraphManager, EventType, subscribe, __version__
 | `CoreState` | 统一生命周期状态 |
 | `ApixEvent`、`EventType` | 表示事件及其类别 |
 | `subscribe()`、`unsubscribe()` | 注册、配置与注销处理器 |
+| `aunsubscribe()`、`aunhandle()` | 移除登记并等待目标处理器结束，之后可释放专属资源 |
 | `handles()`、`subscriber()`、`handle()`、`unhandle()` | 声明实例方法订阅、配置初始化时自动注册、手动注册或重新注册对象、按对象或方法注销 |
 | `post_event()`、`post_and_wait()` | 发布事件，或等待本次事件的前台处理结束 |
 | `wait_event()`、`expect_event()` | 等待外部事件，或先注册监听再运行上下文主体 |

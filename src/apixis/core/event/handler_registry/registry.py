@@ -70,6 +70,11 @@ class ApixHandlerRegistry:
         self._handler_groups: dict[str, str] = {}
         self._subscribers: dict[int, SubscriberRecord] = {}
         self._handler_subscribers: dict[str, tuple[int, FunctionType]] = {}
+        # Keep removed ordinary registrations discoverable until their final
+        # captured chain/background reference is released. No task scans.
+        self._retired_handlers: dict[
+            ApixEventHandler, tuple[str, str, object | None, FunctionType | None]
+        ] = {}
         # Sort keys use the actual bucket priority, including relative insertions
         # whose _priority is None. Removal leaves ordinals intact.
         self._handler_order: dict[str, tuple[float, int]] = {}
@@ -216,7 +221,7 @@ class ApixHandlerRegistry:
     def unregister_declared_handlers(
         self, instance: object, *, function: FunctionType | None = None,
         missing_ok: bool = True,
-    ) -> None:
+    ) -> tuple[ApixEventHandler, ...]:
         """Remove only automatic handlers still owned by this object or method."""
         record = self._get_subscriber_record(instance)
         if record is None:
@@ -235,6 +240,27 @@ class ApixHandlerRegistry:
             raise EventHandlerNotRegisteredError(
                 "No automatic subscription is registered for this object or method."
             )
+        return handlers
+
+    def get_retired_handlers(
+        self, *, handler_name: str | None = None, group: str | None = None,
+        subscriber: tuple[object, FunctionType | None] | None = None,
+    ) -> tuple[ApixEventHandler, ...]:
+        """Find removed registrations still using resources, by original ownership.
+
+        Metadata is captured at removal so same-name replacement and a new
+        object registration cycle do not hide an older in-flight generation.
+        """
+        return tuple(
+            handler for handler, (name, handler_group, instance, function)
+            in self._retired_handlers.items()
+            if (handler_name is None or name == handler_name)
+            and (group is None or handler_group == group)
+            and (subscriber is None or (
+                function is not None and instance is subscriber[0]
+                and (subscriber[1] is None or function is subscriber[1])
+            ))
+        )
 
     @staticmethod
     def _normalise_patterns(
@@ -578,7 +604,9 @@ class ApixHandlerRegistry:
             f"between_handlers={handler_entry._between_handlers}"
         )
 
-    def unregister_handler(self, handler_name: str, *, missing_ok: bool = False) -> None:
+    def unregister_handler(
+        self, handler_name: str, *, missing_ok: bool = False,
+    ) -> tuple[ApixEventHandler, ...]:
         """Remove one ordinary handler or listener and its indexes and ownership."""
         handler = self.registry.get(handler_name)
         if handler is None:
@@ -586,9 +614,10 @@ class ApixHandlerRegistry:
                 raise EventHandlerNotRegisteredError(
                     f"Handler `{handler_name}` not registered."
                 )
-            return
+            return ()
         self._remove_handler_records((handler,))
         Logger.debug(f"Unregistered handler {handler_name}.")
+        return (handler,)
 
     def _remove_handler_records(self, handlers: Sequence[ApixEventHandler]) -> None:
         """Remove current entries and ownership without notifying application code.
@@ -624,7 +653,18 @@ class ApixHandlerRegistry:
 
         for handler in handlers:
             handler_name = handler._name
-            if handler_name in self._waiter_cache:
+            is_waiter = handler_name in self._waiter_cache
+            ownership = self._handler_subscribers.get(handler_name)
+            if handler._in_flight and not is_waiter:
+                instance = function = None
+                if ownership is not None:
+                    instance_id, function = ownership
+                    instance = self._subscribers[instance_id].instance
+                self._retired_handlers[handler] = (
+                    handler_name, self._handler_groups[handler_name], instance, function,
+                )
+                handler._on_drained = self._retired_handlers.pop
+            if is_waiter:
                 self._waiter_cache.unindex_handler(handler)
             else:
                 self._invalidate_matching_chains(handler)
@@ -643,7 +683,9 @@ class ApixHandlerRegistry:
                 if not record.handlers:
                     del self._subscribers[instance_id]
 
-    def unregister_group(self, group: str, *, missing_ok: bool = False) -> None:
+    def unregister_group(
+        self, group: str, *, missing_ok: bool = False,
+    ) -> tuple[ApixEventHandler, ...]:
         """Remove the current group as a batch, preserving captured chains.
 
         Priority buckets are compacted once per affected bucket. All selected
@@ -657,11 +699,12 @@ class ApixHandlerRegistry:
                 raise EventHandlerNotRegisteredError(
                     f"Group `{group}` has no registered handlers."
                 )
-            return
+            return ()
         handlers = tuple(self.registry[name] for name in members)
         self._remove_handler_records(handlers)
         for handler in handlers:
             Logger.debug(f"Unregistered handler {handler._name}.")
+        return handlers
 
     def get_handler(self, handler_name: str) -> ApixEventHandler | None:
         """Return a handler entry by name, or ``None`` when it is unknown."""

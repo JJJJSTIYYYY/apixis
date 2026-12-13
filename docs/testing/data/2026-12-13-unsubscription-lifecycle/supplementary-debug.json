@@ -1,0 +1,88 @@
+{
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/integration/event/test_unsubscription_lifecycle.py",
+    "-k",
+    "cleanup_must_not",
+    "--asyncio-debug"
+  ],
+  "terminal_summary": "18 passed, 1026 deselected in 0.22s",
+  "testcases": [
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-1-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-1-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-1-queue-3]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-2-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-2-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-2-queue-3]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-3-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-3-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[normal-slots-3-queue-3]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-1-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-1-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-1-queue-3]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-2-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-2-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-2-queue-3]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-3-queue-1]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-3-queue-2]"
+    },
+    {
+      "classname": "tests.integration.event.test_unsubscription_lifecycle",
+      "name": "test_graph_node_cleanup_must_not_wait_for_the_core_that_is_joining_it[eager-slots-3-queue-3]"
+    }
+  ],
+  "note": "Supplementary debug run after adding the last owner-close-cycle test; disjoint from the 1716-case eager/debug run."
+}

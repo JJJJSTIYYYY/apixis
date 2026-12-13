@@ -322,7 +322,7 @@ def subscribe(
         registry = get_handler_registry()
         registry.register_handler(entry, exist_ok=exist_ok)
         if isinstance(func, ApixEventHandler):
-            for field in ApixEventHandler.__slots__:
+            for field in ApixEventHandler._CONFIG_FIELDS:
                 setattr(func, field, getattr(entry, field))
             registry.registry[entry._name] = func
         return func
@@ -347,13 +347,73 @@ def unsubscribe(
 
     Removal is synchronous on the shared runtime.
     """
+    _remove_subscriptions(handler_name, group=group, missing_ok=missing_ok)
+
+
+async def aunsubscribe(
+    handler_name: str | None = None, *, group: str | None = None,
+    missing_ok: bool = True,
+) -> None:
+    """Remove registrations and await their captured chains and background work.
+
+    Args:
+        handler_name: One exact registered name, mutually exclusive with group.
+        group: One exact group, mutually exclusive with handler_name.
+        missing_ok: Ignore missing registrations by default. False raises
+            EventHandlerNotRegisteredError if neither current nor removed
+            in-flight registrations match.
+
+    Removal happens before the first suspension and preserves already captured
+    chains. Successful return means the selected handlers can no longer be
+    called by the runtime, including cancellation notifications and background
+    work. Removed in-flight registrations under the same name/group are also
+    joined, allowing retries after cancellation or earlier synchronous removal.
+    New registrations installed after removal are outside this call's scope.
+
+    Only target-handler usage is drained, not unrelated handlers' background
+    work, downstream events or application-created tasks. Call from an external
+    lifecycle task on the owning loop, before stopping consumption: a stopped
+    pending event retains its references until restart or closure. A handler
+    must not await its own unregistration, directly or through a child task:
+    its remaining reference cannot be released until that handler returns.
+    The caller owns these task dependencies; execution contexts are not tracked.
+
+    Cancelling or timing out this call leaves removal in effect and does not
+    cancel event work or other callers. Retry to join the remaining work;
+    release resources only after a successful return.
+
+    Raises:
+        ValueError: If both or neither selector is supplied, or group is invalid.
+        TypeError: If group is not a string.
+        RuntimeError: If no core exists.
+        EventHandlerNotRegisteredError: If missing_ok=False and nothing matches.
+
+    Example::
+
+        await aunsubscribe(group="workers")
+        await worker_resources.close()
+    """
+    handlers = _remove_subscriptions(
+        handler_name, group=group, missing_ok=missing_ok, drain=True,
+    )
+    for handler in handlers:
+        await handler._wait_drained()
+
+
+def _remove_subscriptions(
+    handler_name: str | None, *, group: str | None, missing_ok: bool,
+    drain: bool = False,
+) -> tuple[ApixEventHandler, ...]:
+    """Share selector validation/removal and optionally include retired entries."""
     if (handler_name is None) == (group is None):
         raise ValueError("Supply exactly one of handler_name and group.")
     registry = get_handler_registry()
+    retired = registry.get_retired_handlers(handler_name=handler_name, group=group) if drain else ()
     if group is not None:
-        registry.unregister_group(group, missing_ok=missing_ok)
+        removed = registry.unregister_group(group, missing_ok=missing_ok or bool(retired))
     else:
-        registry.unregister_handler(handler_name, missing_ok=missing_ok)
+        removed = registry.unregister_handler(handler_name, missing_ok=missing_ok or bool(retired))
+    return retired + removed
 
 
 def get_handler(
@@ -659,6 +719,53 @@ def unhandle(target: object, *, missing_ok: bool = True) -> None:
         unhandle(worker.process)
         unhandle(worker, missing_ok=False)  # Remove remaining methods.
     """
+    _remove_declared_subscriptions(target, missing_ok=missing_ok)
+
+
+async def aunhandle(target: object, *, missing_ok: bool = True) -> None:
+    """Remove an object's declared subscriptions and await safe resource release.
+
+    Args:
+        target: A subscriber instance or one bound instance method, as in
+            unhandle(). Only handles declarations are selected; independent
+            subscribe() registrations of that method are unaffected.
+        missing_ok: Ignore absent registrations by default. False raises
+            EventHandlerNotRegisteredError if no current or removed in-flight
+            declaration belongs to target.
+
+    Joins captured foreground chains, their cancellation notifications, and
+    target handlers' background tasks. Also joins declarations removed earlier
+    by unhandle(), unsubscribe(), replacement, or an interrupted aunhandle().
+    Removal precedes the first suspension. Successful return permits releasing
+    resources used exclusively by these declarations. Application-created
+    tasks and independently registered resource users remain caller-owned.
+
+    Run on the owning loop in an external lifecycle task before stopping
+    consumption. A handler must not await its own unregistration, directly or
+    through a child task; the caller owns task dependencies. Cancellation
+    preserves removal and remaining execution; retry before releasing resources.
+    Registration after removal is outside this call's scope and must be
+    coordinated by the application.
+
+    Raises:
+        TypeError: If target is an unbound function or a bound class method.
+        RuntimeError: If no core exists.
+        EventHandlerNotRegisteredError: If missing_ok=False and nothing matches.
+
+    Example::
+
+        await aunhandle(worker)
+        await worker.close_resources()
+    """
+    handlers = _remove_declared_subscriptions(target, missing_ok=missing_ok, drain=True)
+    for handler in handlers:
+        await handler._wait_drained()
+
+
+def _remove_declared_subscriptions(
+    target: object, *, missing_ok: bool, drain: bool = False,
+) -> tuple[ApixEventHandler, ...]:
+    """Resolve object/method ownership and remove current declarations."""
     function = None
     if isfunction(target):
         raise TypeError("unhandle requires an object or a bound instance method.")
@@ -667,9 +774,12 @@ def unhandle(target: object, *, missing_ok: bool = True) -> None:
             raise TypeError("unhandle requires an instance, not a bound class method.")
         function = target.__func__
         target = target.__self__
-    get_handler_registry().unregister_declared_handlers(
-        target, function=function, missing_ok=missing_ok,
+    registry = get_handler_registry()
+    retired = registry.get_retired_handlers(subscriber=(target, function)) if drain else ()
+    removed = registry.unregister_declared_handlers(
+        target, function=function, missing_ok=missing_ok or bool(retired),
     )
+    return retired + removed
 
 
 def handle(instance: object) -> None:
@@ -811,7 +921,13 @@ def _prepare_handler(
     priorities and ordinary names; automatic names use the registry's prefix.
     """
     handler_name = func.__name__ if name is None else name
-    entry = copy(func) if isinstance(func, ApixEventHandler) else ApixEventHandler(func)
+    if isinstance(func, ApixEventHandler):
+        entry = copy(func)
+        entry._in_flight = 0
+        entry._drained = None
+        entry._on_drained = None
+    else:
+        entry = ApixEventHandler(func)
     entry._name = handler_name
     entry._subscribe = event_names
     entry._filter_event = tuple(filter_event) if filter_event is not None else ()
@@ -837,10 +953,12 @@ def _prepare_handler(
 __all__ = [
     "subscribe",
     "unsubscribe",
+    "aunsubscribe",
     "handles",
     "subscriber",
     "handle",
     "unhandle",
+    "aunhandle",
     "get_handler_meta",
     "is_registered",
     "get_unmatched_subscriptions",
