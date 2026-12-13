@@ -2,7 +2,7 @@
 
 处理器通过 `subscribe()` 注册，在事件名称匹配时执行。先创建 core，再定义订阅；普通业务函数和通知回调均须在调用后返回 awaitable，通常直接使用 `async def`。
 
-实例方法也可通过 `@handles(...)` 声明，由 `@subscriber` 默认在类初始化完成后自动注册，或设置 `init=False` 后用 `handle(obj)` 手动注册，见[对象订阅](#对象订阅)。
+实例方法也可通过 `@handles(...)` 声明，由 `@subscriber` 保存对象订阅声明，默认用 `handle(obj)` 手动注册；设置 `init=True` 可在初始化后自动注册，见[对象订阅](#对象订阅)。
 
 ## `@subscribe(...)`
 
@@ -278,7 +278,9 @@ if __name__ == "__main__":
 
 ## 对象订阅
 
-`handles` 只声明订阅，不包装原方法，也不访问 core。`subscriber` 的 `init: bool` 参数默认为 `True`；`@subscriber`、`@subscriber()` 和 `@subscriber(init=True)` 均包装类的 `__init__`，在完整初始化正常返回后，将声明的方法绑定到该对象并同步注册。类可以在创建 core 之前定义；构造需要自动注册的对象前，必须先调用 `create_core()`。`@subscriber(init=False)` 允许先构造对象，再由使用者调用 `handle(obj)` 注册。
+`handles` 只声明订阅，不包装原方法，也不访问 core。`subscriber` 的 `init: bool` 参数默认为 `False`；`@subscriber`、`@subscriber()` 和 `@subscriber(init=False)` 均只保存声明，不包装 `__init__`，对象可在创建 core 前构造。需要订阅时，先调用 `create_core()`，再用 `handle(obj)` 或 `handle(obj.method)` 注册。显式设置 `@subscriber(init=True)` 才会包装初始化，在完整初始化正常返回后同步注册；这种模式必须先创建 core 再构造对象。
+
+订阅期间 registry 通过绑定方法持有对象。`unhandle(obj)` 同步移除其全部自动订阅及对象登记，无需再调用 `unsubscribe()`；逐个注销方法时，最后一个方法移除后释放对象登记。已经捕获的执行仍会持有对象直到结束，可用 `await aunhandle(obj)` 等待。对象能否被 GC 回收还取决于应用是否保留其他引用，或是否通过 `subscribe()` 另行注册了它的绑定方法。
 
 以下完整示例可保存为 Python 文件运行：
 
@@ -306,9 +308,11 @@ class Worker:
 
 
 async def main():
+    first, second = Worker(), Worker()  # 构造时无需 core。
     create_core()
     try:
-        first, second = Worker(), Worker()
+        handle(first)
+        handle(second)
         await start_core()
         await post_and_wait(event_name="job.ready")
         assert (first.processed, second.processed) == (1, 1)
@@ -321,6 +325,11 @@ async def main():
         handle(first)  # 复用同一对象，不重新运行 __init__。
         await post_and_wait(event_name="job.ready")
         assert (first.processed, second.processed) == (2, 3)
+
+        unhandle(first.handle)
+        handle(first.handle)  # 只恢复该方法，persist 的登记保持原样。
+        await post_and_wait(event_name="job.retry")
+        assert (first.processed, second.processed) == (3, 4)
     finally:
         await close_core()
 
@@ -339,7 +348,7 @@ if __name__ == "__main__":
 
 ### 手动注册
 
-`@subscriber(init=False)` 保留方法声明，不包装该类的 `__init__`，也不在构造时访问 core。对象可在创建 core 前初始化；需要接收事件时，先创建 core，再调用现有的 `handle(obj)`。注册参数和边界在 `handle()` 时校验，失败时撤销本次登记并抛出原异常。`unhandle()` 的注销规则相同。
+`@subscriber`、`@subscriber()` 和 `@subscriber(init=False)` 保留方法声明，不包装该类的 `__init__`，也不在构造时访问 core。对象可在创建 core 前初始化；需要接收事件时，先创建 core，再调用现有的 `handle(obj)`。注册参数和边界在 `handle()` 时校验，失败时撤销本次登记并抛出原异常。`unhandle()` 的注销规则相同。
 
 以下完整示例可直接运行：
 
@@ -397,7 +406,7 @@ from dataclasses import dataclass
 from apixis import handles, subscriber
 
 
-@subscriber
+@subscriber(init=True)
 @dataclass(slots=True)
 class Worker:
     label: str
@@ -409,9 +418,9 @@ class Worker:
 
 ### 类继承
 
-每个需要自动订阅的具体类都必须标记 `@subscriber`。父子类均标记时，父类初始化结束不会提前注册，子类完整初始化结束后才注册一次。未标记的子类不自动注册，即使它继承了父类的 `__init__`。只提供方法声明、不需要直接实例化订阅的父类可以省略 `@subscriber`。
+每个需要自动订阅的具体类都必须标记 `@subscriber(init=True)`。父子类均标记时，父类初始化结束不会提前注册，子类完整初始化结束后才注册一次。未标记的子类不自动注册，即使它继承了父类的 `__init__`。只提供方法声明、不需要直接实例化订阅的父类可以省略 `@subscriber`。
 
-是否自动注册由具体类自身的 `init` 设置决定，与父类的设置无关。子类标记 `@subscriber(init=False)` 时，即使父类自动注册，子类对象也要显式调用 `handle(obj)`；子类标记 `@subscriber` 时，即使父类为 `init=False`，也会在子类完整初始化后自动注册。
+是否自动注册由具体类自身的 `init` 设置决定，与父类的设置无关。子类标记 `@subscriber(init=False)` 时，即使父类自动注册，子类对象也要显式调用 `handle(obj)`；子类标记 `@subscriber(init=True)` 时，即使父类为 `init=False`，也会在子类完整初始化后自动注册。
 
 有效声明遵循 Python 的方法查找顺序。子类同名覆盖未标记 `handles` 时，不沿用父类声明；同一函数通过多个有效属性名作为方法别名时只登记一次。
 
@@ -426,7 +435,7 @@ from apixis import (
 )
 
 
-@subscriber
+@subscriber(init=True)
 class BaseWorker:
     def __init__(self):
         self.label = "base"
@@ -441,7 +450,7 @@ class BaseWorker:
         self.seen.append(f"{self.label}:saved")
 
 
-@subscriber
+@subscriber(init=True)
 class Worker(BaseWorker):
     def __init__(self):
         super().__init__()
@@ -453,7 +462,7 @@ class Worker(BaseWorker):
         self.seen.append("manual save")
 
 
-@subscriber
+@subscriber(init=True)
 class RetryWorker(Worker):
     # 继承 __init__ 的具体类也要标记 subscriber。
     # 新声明替代父类 handle 的 job.ready 订阅。
@@ -504,7 +513,7 @@ if __name__ == "__main__":
 from apixis import handles, subscriber
 
 
-@subscriber
+@subscriber(init=True)
 class Worker:
     async def on_error(self, event, error):
         print(event.event_name, error)
@@ -553,5 +562,9 @@ async def audit(event):
 `unhandle()` 不调用业务资源清理，也不重新运行初始化。全部移除后，用 `handle(obj)` 将同一对象的全部声明重新登记到当前 core，无需重建对象或重跑 `__init__`；新登记使用新前缀。关闭旧 core 并调用 `create_core()` 创建新 core 后，也可以通过 `handle(obj)` 复用对象。
 
 `handle(obj)` 要求对象的具体类带有 `@subscriber`（包括 `init=False`），否则抛出 `TypeError`；它既可首次注册，也可重新注册。只要对象仍有自动登记，重复 `handle(obj)` 或重复初始化均不新增处理器，也不补回单独注销的方法；要重建整组登记，先 `unhandle(obj)` 再 `handle(obj)`。重新登记仍校验边界，失败会撤销本次已装入的全部处理器并保留原异常。异步资源启动和停止由应用安排，`handle()` 不调用业务生命周期方法。
+
+单独恢复方法使用 `handle(obj.method)`，与 `unhandle(obj.method)` 对应；也可在 `init=False` 的对象上只注册选定方法。目标必须是具体 subscriber 类中具有有效 `handles()` 声明的绑定实例方法，否则抛出 `TypeError`。已注册的方法重复调用为 no-op，不受该绑定方法的手工 `subscribe()` 登记影响。
+
+对象仍有其他自动登记时，恢复的方法复用对象的名称前缀，其他方法的名称、配置和顺序保持不变；全部注销后单独注册方法则生成新前缀。若声明使用 `between_handlers`，边界必须已注册，缺失时抛出 `EventHandlerNotRegisteredError`，不会连带恢复边界方法。注册失败只回滚本次新增的方法，保留其他登记；同名手工替换项也不会被覆盖。旧方法执行尚未结束时可以恢复登记，异步注销仍会等待其选中的新旧在途登记。
 
 [事件 API](./README.md) · [生命周期](../lifecycle.md) · [接口概览](../README.md)

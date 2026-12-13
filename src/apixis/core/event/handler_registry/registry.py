@@ -186,25 +186,29 @@ class ApixHandlerRegistry:
 
     @contextmanager
     def subscriber_registration(
-        self, instance: object,
+        self, instance: object, *, function: FunctionType | None = None,
     ) -> Iterator[SubscriberRecord | None]:
         """Own one automatic registration attempt and roll it back on failure.
 
-        Yield None when this object already has automatic registrations. New
+        Yield None when the requested object or method is already registered.
+        Method registration reuses an existing object's prefix. New
         records enter the indexes with their first installed handler. Rollback
         shares ordinary removal without invoking application logging, so the
         original construction error and cleanup cannot be interrupted by it.
         """
-        if self._get_subscriber_record(instance) is not None:
+        record = self._get_subscriber_record(instance)
+        if record is not None and (function is None or function in record.handlers):
             yield None
             return
-        record = SubscriberRecord(instance, uuid4().hex)
+        if record is None:
+            record = SubscriberRecord(instance, uuid4().hex)
         try:
             yield record
         except BaseException:
             self._remove_handler_records([
-                handler for handler in record.handlers.values()
-                if self.registry.get(handler._name) is handler
+                handler for declared, handler in record.handlers.items()
+                if (function is None or declared is function)
+                and self.registry.get(handler._name) is handler
             ])
             raise
 

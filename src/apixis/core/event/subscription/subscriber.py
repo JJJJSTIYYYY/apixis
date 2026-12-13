@@ -575,17 +575,17 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
 
 
 @overload
-def subscriber[ClassT: type](cls: ClassT, *, init: bool = True) -> ClassT: ...
+def subscriber[ClassT: type](cls: ClassT, *, init: bool = False) -> ClassT: ...
 
 
 @overload
 def subscriber[ClassT: type](
-    cls: None = None, *, init: bool = True,
+    cls: None = None, *, init: bool = False,
 ) -> Callable[[ClassT], ClassT]: ...
 
 
 def subscriber[ClassT: type](
-    cls: ClassT | None = None, *, init: bool = True,
+    cls: ClassT | None = None, *, init: bool = False,
 ) -> ClassT | Callable[[ClassT], ClassT]:
     """Declare a subscriber class with optional registration at initialization.
 
@@ -593,8 +593,8 @@ def subscriber[ClassT: type](
         cls: The decorated class. Omit when using @subscriber(init=False)
             or @subscriber(). Both forms return the same class.
         init: Register declared methods after successful initialization when
-            True (the default). When False, construction does not access the
-            core or register handlers; call handle(instance) explicitly after
+            True. Defaults to False: construction does not access the core or
+            register handlers; call handle(instance) explicitly after
             create_core() when registration is needed.
 
     With init=True, returns the same class with its __init__ wrapped. When
@@ -705,8 +705,11 @@ def unhandle(target: object, *, missing_ok: bool = True) -> None:
     Only the current core's automatic registrations are affected. Manual
     subscribe() registrations, other objects and replacement handlers remain
     intact. Removal is synchronous; captured in-flight handlers can finish.
-    Removing the final handler releases the registry's object record. This
-    does not run application cleanup callbacks or repeat initialization.
+    Removing the final handler releases the registry's object record; no
+    additional unsubscribe() call is needed. Captured executions still retain
+    the object until they finish, including retired registrations used for
+    async drain retries. Use aunhandle() to wait for that execution to finish.
+    This does not run application cleanup callbacks or repeat initialization.
 
     Raises:
         TypeError: If target is an unbound function or a bound class method.
@@ -783,25 +786,31 @@ def _remove_declared_subscriptions(
 
 
 def handle(instance: object) -> None:
-    """Register a subscriber object's declared methods in the current core.
+    """Register a subscriber object or one declared bound method in the current core.
 
     Args:
-        instance: An initialized object whose concrete class carries subscriber.
+        instance: An initialized object whose concrete class carries subscriber,
+            or one of its bound instance methods declared with handles().
             Construction calls this automatically with subscriber(init=True).
             With subscriber(init=False), call it explicitly for the initial
             registration. Call it after unhandle(instance) or after creating a
             replacement core to reuse the object without rerunning its
             initializer.
 
-    If any automatic registration remains, this is a no-op: it neither resolves
-    configuration again nor restores individually removed methods. After full
-    removal, all declarations are registered with a new shared name prefix.
+    With an object, any remaining automatic registration makes this a no-op.
+    With a bound method, only that declaration is installed; an already active
+    method is a no-op. Remaining registrations keep their names and order, and
+    the restored method shares their prefix. No other method is restored
+    implicitly, including insertion boundaries: those must already be active.
+    After full removal, registration uses a new shared name prefix.
     Boundaries must be active in the current core. Each failed attempt rolls
     back its own registrations and preserves the original error. Application
     resource startup and cleanup remain the caller's responsibility.
 
     Raises:
-        TypeError: If the object's concrete class is not decorated with subscriber.
+        TypeError: If the concrete class is not decorated with subscriber, or
+            the target is an unbound function, a class method, or a method
+            without an effective handles() declaration.
         RuntimeError: If create_core() has not been called.
         CoreClosedError: If new registration is attempted after closure begins.
         EventHandlerNotRegisteredError: If an insertion boundary is absent.
@@ -811,18 +820,28 @@ def handle(instance: object) -> None:
 
         unhandle(worker)
         handle(worker)  # Reuse initialized resources and register again.
+        unhandle(worker.process)
+        handle(worker.process)  # Restore only this method.
     """
+    function = None
+    if ismethod(instance):
+        if isclass(instance.__self__):
+            raise TypeError("handle requires an instance, not a bound class method.")
+        function = instance.__func__
+        instance = instance.__self__
     definition = vars(type(instance)).get(_SUBSCRIBER)
     if definition is None:
         raise TypeError("handle requires an instance of a concrete @subscriber class.")
+    if function is not None and function not in definition.methods:
+        raise TypeError("handle requires a method with an effective handles declaration.")
     if not definition.methods:
         return
     registry = get_handler_registry()
-    with registry.subscriber_registration(instance) as record:
+    with registry.subscriber_registration(instance, function=function) as record:
         if record is None:
             return
         for method_name, function, event_names, options in _prepare_declared_handlers(
-            instance, definition, record.prefix,
+            instance, definition, record.prefix, function=function,
         ):
             bound_method = getattr(instance, method_name)
             if options["priority"] is not None:
@@ -836,6 +855,7 @@ def handle(instance: object) -> None:
 
 def _prepare_declared_handlers(
     instance: object, definition: _SubscriberDefinition, prefix: str,
+    *, function: FunctionType | None = None,
 ) -> Iterator[tuple[str, FunctionType, tuple[str, ...], dict]]:
     """Resolve method references, bind notifications, and order declarations."""
     names = {
@@ -844,7 +864,8 @@ def _prepare_declared_handlers(
     }
     dependencies = {}
     options_by_function = {}
-    for function, method in definition.methods.items():
+    methods = definition.methods if function is None else {function: definition.methods[function]}
+    for function, method in methods.items():
         options = method.declaration.options.copy()
         dependencies[function] = set()
         boundaries = options["between_handlers"]
@@ -860,7 +881,8 @@ def _prepare_declared_handlers(
                             "Referenced method has no effective handles declaration on this object."
                         )
                     resolved.append(names[referenced_function])
-                    dependencies[function].add(referenced_function)
+                    if referenced_function in methods:
+                        dependencies[function].add(referenced_function)
                 elif ismethod(reference):
                     resolved.append(_resolve_handler_name(reference))
                 else:

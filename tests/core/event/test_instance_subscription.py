@@ -33,7 +33,173 @@ def names(event_name="job.ready"):
     return get_handler_registry().get_handlers_chain_for_event(event_name)
 
 
-@pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=True)])
+async def test_restore_one_method_preserves_other_registrations_and_prefix():
+    seen = []
+
+    @subscriber(init=True)
+    class Worker:
+        @handles("job.ready", priority=2)
+        async def first(self, event):
+            seen.append("first")
+
+        @handles("job.ready")
+        async def second(self, event):
+            seen.append("second")
+
+    worker = Worker()
+    first_meta, second_meta = get_handler_meta(worker.first), get_handler_meta(worker.second)
+    unhandle(worker.first)
+    handle(worker)  # Existing object-wide idempotency remains unchanged.
+    assert not is_registered(worker.first)
+    handle(worker.first)
+    handle(worker.first)
+    assert get_handler_meta(worker.first)["name"] == first_meta["name"]
+    assert get_handler_meta(worker.second) == second_meta
+    await post_and_wait(event_name="job.ready")
+    assert seen == ["first", "second"]
+
+
+@pytest.mark.parametrize("remove_all", [False, True])
+async def test_method_registration_selects_only_requested_inherited_alias(remove_all):
+    seen = []
+
+    class Base:
+        @handles("job.ready")
+        async def first(self, event):
+            seen.append("first")
+
+    @subscriber(init=False)
+    class Worker(Base):
+        alias = Base.first
+
+        @handles("job.ready")
+        async def second(self, event):
+            seen.append("second")
+
+    worker = Worker()
+    if remove_all:
+        handle(worker)
+        unhandle(worker)
+    handle(worker.alias)
+    handle(worker.first)
+    assert is_registered(worker.first)
+    assert not is_registered(worker.second)
+    await post_and_wait(event_name="job.ready")
+    assert seen == ["first"]
+    unhandle(worker.first)
+    assert names() == []
+
+
+def test_method_restore_requires_active_boundaries_without_restoring_them():
+    @subscriber(init=True)
+    class Worker:
+        @handles("job.ready")
+        async def first(self, event):
+            pass
+
+        @handles("job.ready", between_handlers=(first, None))
+        async def second(self, event):
+            pass
+
+        @handles("job.ready")
+        async def third(self, event):
+            pass
+
+    worker = Worker()
+    unhandle(worker.first)
+    unhandle(worker.second)
+    third_meta = get_handler_meta(worker.third)
+    with pytest.raises(EventHandlerNotRegisteredError):
+        handle(worker.second)
+    assert not is_registered(worker.first)
+    assert not is_registered(worker.second)
+    assert get_handler_meta(worker.third) == third_meta
+    handle(worker.first)
+    handle(worker.second)
+    assert names().index(get_handler_meta(worker.first)["name"]) < names().index(
+        get_handler_meta(worker.second)["name"]
+    )
+
+
+def test_failed_method_restore_rolls_back_only_new_method(monkeypatch):
+    @subscriber(init=True)
+    class Worker:
+        @handles("job.ready")
+        async def first(self, event):
+            pass
+
+        @handles("job.ready")
+        async def second(self, event):
+            pass
+
+    worker = Worker()
+    unhandle(worker.first)
+    second_meta = get_handler_meta(worker.second)
+
+    def fail_logging(message):
+        if message.startswith("Registered handler"):
+            raise RuntimeError("logging failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Logger, "debug", fail_logging)
+        with pytest.raises(RuntimeError, match="logging failed"):
+            handle(worker.first)
+    assert not is_registered(worker.first)
+    assert get_handler_meta(worker.second) == second_meta
+    handle(worker.first)
+    assert is_registered(worker.first)
+
+
+def test_method_registration_rejects_non_declared_or_non_instance_methods():
+    @subscriber(init=False)
+    class Worker:
+        @handles("job.ready")
+        async def first(self, event):
+            pass
+
+        async def plain(self, event):
+            pass
+
+        @classmethod
+        async def class_method(cls, event):
+            pass
+
+    worker = Worker()
+    for target in (Worker.first, worker.plain, Worker.class_method):
+        with pytest.raises(TypeError):
+            handle(target)
+    assert names() == []
+
+
+def test_method_restore_preserves_manual_same_name_replacement():
+    @subscriber(init=True)
+    class Worker:
+        @handles("job.ready")
+        async def first(self, event):
+            pass
+
+        @handles("other")
+        async def second(self, event):
+            pass
+
+    worker = Worker()
+    name = get_handler_meta(worker.first)["name"]
+
+    @subscribe("job.ready", name=name)
+    async def replacement(event):
+        pass
+
+    with pytest.raises(EventHandlerAlreadyRegisteredError):
+        handle(worker.first)
+    assert names() == [name]
+    assert not is_registered(worker.first)
+    assert is_registered(worker.second)
+    unsubscribe(name)
+    handle(worker.first)
+    assert get_handler_meta(worker.first)["name"] == name
+
+
+@pytest.mark.parametrize("decorate", [subscriber(init=True)])
 def test_declarations_and_class_decoration_do_not_need_core(monkeypatch, decorate):
     monkeypatch.setattr(factory, "_core", None)
 
@@ -55,10 +221,11 @@ def test_declarations_and_class_decoration_do_not_need_core(monkeypatch, decorat
     assert factory._core is None
 
 
-async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeypatch):
+@pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=False)])
+async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeypatch, decorate):
     monkeypatch.setattr(factory, "_core", None)
 
-    @subscriber(init=False)
+    @decorate
     class Worker:
         def __init__(self):
             self.seen = []
@@ -88,6 +255,43 @@ async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeyp
     handle(worker)
     await post_and_wait(event_name="job.ready", context="registered again")
     assert worker.seen == ["registered", "registered again"]
+
+
+@pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=False)])
+def test_manual_subscriber_preserves_initializer_and_has_no_core_dependency(monkeypatch, decorate):
+    monkeypatch.setattr(factory, "_core", None)
+
+    class Worker:
+        def __init__(self, value):
+            self.value = value
+
+        @handles("job.ready")
+        async def receive(self, event):
+            pass
+
+    initializer = Worker.__init__
+    decorate(Worker)
+    assert Worker.__init__ is initializer
+    assert Worker(42).value == 42
+    assert factory._core is None
+
+
+@pytest.mark.parametrize("decorate", [subscriber, subscriber()])
+def test_default_subscriber_does_not_inherit_automatic_registration(monkeypatch, decorate):
+    monkeypatch.setattr(factory, "_core", None)
+
+    @subscriber(init=True)
+    class Base:
+        @handles("job.ready")
+        async def receive(self, event):
+            pass
+
+    @decorate
+    class Child(Base):
+        pass
+
+    Child()
+    assert factory._core is None
 
 
 @pytest.mark.parametrize("base_init", [False, True])
@@ -128,7 +332,7 @@ async def test_concrete_subscriber_controls_initial_registration(
 
 
 async def test_objects_have_independent_names_and_removal_scopes():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             self.seen = []
@@ -169,7 +373,7 @@ async def test_objects_have_independent_names_and_removal_scopes():
 
 
 async def test_unhashable_slotted_objects_need_no_private_state():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         __slots__ = ("count",)
         __hash__ = None
@@ -226,7 +430,7 @@ async def test_subscriber_wraps_generated_dataclass_initialization(slots, frozen
 async def test_handle_reuses_initialized_objects_after_full_removal(replace_core):
     initialized = []
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             initialized.append(self)
@@ -257,7 +461,7 @@ async def test_handle_reuses_initialized_objects_after_full_removal(replace_core
 
 
 def test_handle_rejects_undecorated_concrete_classes():
-    @subscriber
+    @subscriber(init=True)
     class Base:
         @handles("job.ready")
         async def receive(self, event):
@@ -278,7 +482,7 @@ def test_handle_rolls_back_failed_reregistration_and_can_retry():
     async def anchor(event):
         pass
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready")
         async def first(self, event):
@@ -304,7 +508,7 @@ def test_handle_rolls_back_failed_reregistration_and_can_retry():
 async def test_queries_and_ordinary_subscription_boundaries_accept_automatic_methods():
     calls = []
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         __hash__ = None
 
@@ -338,7 +542,7 @@ async def test_queries_and_ordinary_subscription_boundaries_accept_automatic_met
 
 
 def test_inactive_method_references_do_not_fall_back_to_manual_or_replacement_handlers():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready")
         async def receive(self, event):
@@ -383,7 +587,7 @@ def test_filter_lists_are_snapshotted_at_declaration():
     patterns = ["job.*"]
     excluded = ["job.hidden"]
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles(*patterns, filter_event=excluded)
         async def receive(self, event):
@@ -410,7 +614,7 @@ def test_unsupported_descriptors_are_rejected_in_both_decorator_orders(descripto
         method = descriptor(handles("job.ready")(receive))
 
     with pytest.raises(TypeError):
-        subscriber(Worker)
+        subscriber(Worker, init=True)
 
 
 def test_repeated_decorators_and_synchronous_methods_are_rejected():
@@ -427,12 +631,12 @@ def test_repeated_decorators_and_synchronous_methods_are_rejected():
     with pytest.raises(ValueError):
         handles("job.saved")(receive)
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         method = receive
 
     with pytest.raises(ValueError):
-        subscriber(Worker)
+        subscriber(Worker, init=True)
     with pytest.raises(TypeError):
         subscriber(object())
 
@@ -440,7 +644,7 @@ def test_repeated_decorators_and_synchronous_methods_are_rejected():
 async def test_decorated_bases_wait_for_complete_concrete_initialization():
     calls = []
 
-    @subscriber
+    @subscriber(init=True)
     class Base:
         def __init__(self):
             assert not names()
@@ -450,7 +654,7 @@ async def test_decorated_bases_wait_for_complete_concrete_initialization():
         async def receive(self, event):
             calls.append(self.ready)
 
-    @subscriber
+    @subscriber(init=True)
     class Child(Base):
         def __init__(self):
             super().__init__()
@@ -463,7 +667,7 @@ async def test_decorated_bases_wait_for_complete_concrete_initialization():
     assert calls == ["child"]
     unhandle(child)
 
-    @subscriber
+    @subscriber(init=True)
     class InheritsInit(Base):
         pass
 
@@ -511,7 +715,7 @@ async def test_mro_overrides_and_function_aliases_follow_actual_lookup():
         async def inherited(self, event):
             calls.append("right")
 
-    @subscriber
+    @subscriber(init=True)
     class Worker(Left, Right):
         # A function aliased under two effective names is registered once.
         other_alias = Right.inherited
@@ -528,7 +732,7 @@ async def test_mro_overrides_and_function_aliases_follow_actual_lookup():
 
 @pytest.mark.parametrize("bad_return", [False, True])
 def test_failed_initializer_does_not_register(bad_return):
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             if bad_return:
@@ -550,7 +754,7 @@ def test_registration_failure_rolls_back_only_this_object(monkeypatch, failure):
     async def existing(event):
         pass
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready")
         async def first(self, event):
@@ -609,7 +813,7 @@ def test_registration_logging_errors_roll_back_and_preserve_original_error(monke
 
     monkeypatch.setattr(Logger, "_debug", log)
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready")
         async def first(self, event):
@@ -630,7 +834,7 @@ def test_registration_logging_errors_roll_back_and_preserve_original_error(monke
 def test_registration_logging_can_unhandle_the_already_associated_method(monkeypatch):
     constructed = []
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             constructed.append(self)
@@ -667,7 +871,7 @@ async def test_rollback_preserves_a_replacement_installed_by_registration_loggin
             subscribe("job.ready", name=name)(replacement)
             raise failure
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             constructed.append(self)
@@ -692,7 +896,7 @@ async def test_rollback_preserves_a_replacement_installed_by_registration_loggin
 
 
 def test_method_lookup_failure_rolls_back_prior_registration():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __getattribute__(self, name):
             if name == "second":
@@ -713,7 +917,7 @@ def test_method_lookup_failure_rolls_back_prior_registration():
 
 
 def test_singleton_reinitialization_is_idempotent_until_full_removal():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         _instance = None
 
@@ -751,7 +955,7 @@ async def test_method_dependencies_support_forward_and_external_references():
     async def head(event):
         calls.append("head")
 
-    @subscriber
+    @subscriber(init=True)
     class Existing:
         @handles("job.ready", priority=1)
         async def tail(self, event):
@@ -773,7 +977,7 @@ async def test_method_dependencies_support_forward_and_external_references():
 
     # Declare a forward reference after the class body is complete.
     handles("job.ready", between_handlers=(Worker.first, Worker.last))(Worker.middle)
-    subscriber(Worker)
+    subscriber(Worker, init=True)
     worker = Worker()
     await post_and_wait(event_name="job.ready")
     assert calls == ["head", "first", "middle", "last", "tail"]
@@ -792,14 +996,14 @@ def test_missing_method_references_and_cycles_fail_without_registrations(cyclic)
     handles("job.ready", between_handlers=(Worker.second, None))(Worker.first)
     if cyclic:
         handles("job.ready", between_handlers=(Worker.first, None))(Worker.second)
-    subscriber(Worker)
+    subscriber(Worker, init=True)
     with pytest.raises(ValueError if cyclic else EventHandlerNotRegisteredError):
         Worker()
     assert not names()
 
 
 def test_bound_reference_must_have_an_active_automatic_registration():
-    @subscriber
+    @subscriber(init=True)
     class Existing:
         @handles("job.ready")
         async def receive(self, event):
@@ -807,7 +1011,7 @@ def test_bound_reference_must_have_an_active_automatic_registration():
 
     existing = Existing()
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready", between_handlers=(existing.receive, None))
         async def receive(self, event):
@@ -822,7 +1026,7 @@ def test_bound_reference_must_have_an_active_automatic_registration():
 
 
 def test_existing_object_skips_resolution_of_now_removed_method_boundaries():
-    @subscriber
+    @subscriber(init=True)
     class Existing:
         @handles("job.ready")
         async def receive(self, event):
@@ -830,7 +1034,7 @@ def test_existing_object_skips_resolution_of_now_removed_method_boundaries():
 
     existing = Existing()
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready", between_handlers=(existing.receive, None))
         async def receive(self, event):
@@ -868,7 +1072,7 @@ async def test_notifications_bind_real_class_functions_and_leave_external_callba
         elif event.context == "upstream":
             raise ValueError("upstream")
 
-    @subscriber
+    @subscriber(init=True)
     class Worker(Base):
         def __init__(self):
             self.token = "initialized"
@@ -894,7 +1098,7 @@ async def test_notifications_bind_real_class_functions_and_leave_external_callba
 async def test_bound_cancellation_callback_and_execution_options():
     calls = []
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         async def cancelled(self, event):
             calls.append("cancelled")
@@ -925,7 +1129,7 @@ async def test_bound_cancellation_callback_and_execution_options():
 
 @pytest.mark.parametrize("removal", ["method", "object", "name", "group", "replace", "clear", "close"])
 async def test_every_removal_path_releases_object_and_preserves_replacements(removal):
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready", group="workers")
         async def receive(self, event):
@@ -973,7 +1177,7 @@ def test_failed_name_collision_preserves_existing_registration(monkeypatch, cach
     async def existing(event):
         pass
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         def __init__(self):
             if cached_bound_method:
@@ -990,7 +1194,7 @@ def test_failed_name_collision_preserves_existing_registration(monkeypatch, cach
 
 
 async def test_unhandle_only_uses_current_core_and_manual_subscriptions_survive():
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready")
         async def receive(self, event):
@@ -1020,7 +1224,7 @@ async def test_captured_handlers_still_run_after_object_unregistration():
         entered.set()
         await release.wait()
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("job.ready", priority=1)
         async def receive(self, event):

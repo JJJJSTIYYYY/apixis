@@ -83,7 +83,7 @@ async def observe_job(event):
     print(event.event_name, event.context)
 ```
 
-事件名支持区分大小写的 glob 模式。实例方法可通过 `@handles(...)` 声明，并由 `@subscriber` 在初始化后自动注册；设置 `@subscriber(init=False)` 时，用 `handle(obj)` 手动注册。使用 `unhandle(obj)` 或 `unhandle(obj.method)` 注销，全部注销后可用 `handle(obj)` 重新注册。释放处理器专属资源前，用 `await aunsubscribe(name)`、`await aunsubscribe(group="workers")`、`await aunhandle(obj)` 或 `await aunhandle(obj.method)` 等待已捕获的执行结束，详见[异步注销与资源释放](./handlers.md#异步注销与资源释放)。完整示例及排序、替换、查询、分组注销和通知回调见[事件处理器](./handlers.md)。
+事件名支持区分大小写的 glob 模式。实例方法可通过 `@handles(...)` 声明，由 `@subscriber` 保存声明，默认用 `handle(obj)` 或 `handle(obj.method)` 手动注册；显式设置 `@subscriber(init=True)` 才在初始化后自动注册。使用 `unhandle(obj)` 或 `unhandle(obj.method)` 注销，全部注销后可用 `handle(obj)` 重新注册。释放处理器专属资源前，用 `await aunsubscribe(name)`、`await aunsubscribe(group="workers")`、`await aunhandle(obj)` 或 `await aunhandle(obj.method)` 等待已捕获的执行结束，详见[异步注销与资源释放](./handlers.md#异步注销与资源释放)。完整示例及排序、替换、查询、分组注销和通知回调见[事件处理器](./handlers.md)。
 
 ## 等待事件
 

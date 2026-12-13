@@ -1,6 +1,8 @@
 """Resource release after captured chains, background work and cancellation."""
 
 import asyncio
+import gc
+import weakref
 
 import pytest
 import pytest_asyncio
@@ -12,6 +14,8 @@ from apixis import (
     aunsubscribe,
     close_core,
     get_event_runtime_status,
+    get_handler_meta,
+    handle,
     handles,
     is_registered,
     post_and_wait,
@@ -24,7 +28,152 @@ from apixis import (
     unsubscribe,
 )
 from apixis.core.event.base.handler import ApixEventHandler
-from apixis.core.event.factory import get_event_pipe
+from apixis.core.event.factory import get_event_pipe, get_handler_registry
+
+
+@pytest.mark.parametrize("background", [False, True])
+async def test_method_restore_during_drain_preserves_both_execution_generations(background):
+    entered = [asyncio.Event(), asyncio.Event()]
+    release = [asyncio.Event(), asyncio.Event()]
+
+    @subscriber(init=True)
+    class Worker:
+        def __init__(self):
+            self.calls = 0
+
+        @handles("work", background=background)
+        async def first(self, event):
+            index = self.calls
+            self.calls += 1
+            entered[index].set()
+            await release[index].wait()
+
+        @handles("other")
+        async def second(self, event):
+            pass
+
+    worker = Worker()
+    original_name = get_handler_meta(worker.first)["name"]
+    second_meta = get_handler_meta(worker.second)
+    drains = []
+    try:
+        await post_event(event_name="work")
+        async with asyncio.timeout(2):
+            await entered[0].wait()
+        drains.append(asyncio.create_task(aunhandle(worker.first)))
+        done, _ = await asyncio.wait(drains, timeout=0.001)
+        assert not done
+        handle(worker.first)
+        assert get_handler_meta(worker.first)["name"] == original_name
+        assert get_handler_meta(worker.second) == second_meta
+        await post_event(event_name="work")
+        async with asyncio.timeout(2):
+            await entered[1].wait()
+        drains.append(asyncio.create_task(aunhandle(worker.first)))
+        done, _ = await asyncio.wait(drains, timeout=0.001)
+        assert not done
+        release[0].set()
+        _, pending = await asyncio.wait({drains[0]}, timeout=2)
+        assert not pending
+        drains[0].result()
+        assert not drains[1].done()
+        release[1].set()
+        _, pending = await asyncio.wait({drains[1]}, timeout=2)
+        assert not pending
+        drains[1].result()
+        assert is_registered(worker.second)
+    finally:
+        for signal in release:
+            signal.set()
+        await asyncio.gather(*drains, return_exceptions=True)
+
+
+@pytest.mark.parametrize("removal", ["object", "methods", "async"])
+@pytest.mark.parametrize("background", [False, True])
+async def test_unhandle_releases_subscriber_after_in_flight_execution(
+    cleanup_event_runtime, removal, background,
+):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    @subscriber(init=True)
+    class Worker:
+        @handles("work", background=background)
+        async def receive(self, event):
+            entered.set()
+            await release.wait()
+
+        @handles("other")
+        async def other(self, event):
+            pass
+
+    worker = Worker()
+    reference, instance_id = weakref.ref(worker), id(worker)
+    registry = get_handler_registry()
+    draining = None
+    try:
+        await post_event(event_name="work")
+        async with asyncio.timeout(2):
+            await entered.wait()
+        if removal == "async":
+            draining = asyncio.create_task(aunhandle(worker))
+            done, _ = await asyncio.wait({draining}, timeout=0.001)
+            assert not done
+        elif removal == "methods":
+            unhandle(worker.receive)
+            assert is_registered(worker.other)
+            unhandle(worker.other)
+        else:
+            unhandle(worker)
+        assert instance_id not in registry._subscribers
+        assert not registry._handler_subscribers
+        del worker
+        gc.collect()
+        # The captured execution must keep its receiver alive until it exits.
+        assert reference() is not None
+        loop = cleanup_event_runtime._event_loop
+        executions = set(loop._dispatch_tasks) | set(loop._background_handler_tasks)
+        release.set()
+        if draining is not None:
+            executions.add(draining)
+        _, pending = await asyncio.wait(executions, timeout=2)
+        assert not pending
+        for task in executions:
+            task.result()
+        assert not registry._retired_handlers
+        gc.collect()
+        # Keep the core running: no unsubscribe(), clear() or close() is needed.
+        assert reference() is None
+    finally:
+        release.set()
+        if draining is not None:
+            await asyncio.gather(draining, return_exceptions=True)
+
+
+@pytest.mark.parametrize("removal", ["object", "methods", "async"])
+async def test_unhandle_releases_idle_subscriber_with_multiple_methods(removal):
+    @subscriber(init=True)
+    class Worker:
+        @handles("work")
+        async def first(self, event):
+            pass
+
+        @handles("other")
+        async def second(self, event):
+            pass
+
+    worker = Worker()
+    reference = weakref.ref(worker)
+    if removal == "async":
+        await aunhandle(worker)
+    elif removal == "methods":
+        unhandle(worker.first)
+        assert is_registered(worker.second)
+        unhandle(worker.second)
+    else:
+        unhandle(worker)
+    del worker
+    gc.collect()
+    assert reference() is None
 
 
 @pytest_asyncio.fixture(autouse=True, params=[False, True], ids=["normal", "eager"])
@@ -175,7 +324,7 @@ async def test_object_drain_finds_previously_removed_declarations(previous_remov
         entered.set()
         await release.wait()
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("work", group="workers")
         async def receive(self, event):
@@ -243,7 +392,7 @@ async def test_concurrent_waiters_share_completion_and_ignore_new_registrations(
 async def test_object_removal_keeps_selection_when_logging_removes_another_method(monkeypatch):
     entered, release = asyncio.Event(), asyncio.Event()
 
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("other")
         async def first(self, event):

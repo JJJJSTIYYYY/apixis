@@ -277,7 +277,7 @@ def test_batch_group_removal_preserves_partial_buckets_and_relative_insertion(re
 
 
 async def test_batch_group_removal_releases_subscriber_ownership_and_preserves_waiter_lifecycle(registry):
-    @subscriber
+    @subscriber(init=True)
     class Worker:
         @handles("event")
         async def first(self, event):
