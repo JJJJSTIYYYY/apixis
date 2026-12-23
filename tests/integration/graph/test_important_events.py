@@ -24,7 +24,7 @@ async def test_node_waits_for_important_retry_and_accepted_tail_before_next_node
     events = []
     tail_started, release_tail = asyncio.Event(), asyncio.Event()
 
-    @subscribe("graph.important.work", idempotent=False)
+    @subscribe("graph.important.work", idempotent="depends_on")
     async def process(event):
         events.append(event)
         trace.append(f"attempt-{len(events)}")
@@ -42,7 +42,7 @@ async def test_node_waits_for_important_retry_and_accepted_tail_before_next_node
         "graph.important.work",
         between_handlers=(process.__name__, None),
         on_accepted=accepted_tail,
-        idempotent=False,
+        idempotent="depends_on",
     )
     async def tail(event):
         pass

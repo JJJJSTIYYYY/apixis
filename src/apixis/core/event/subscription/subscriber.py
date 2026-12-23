@@ -7,7 +7,7 @@ from functools import wraps
 from graphlib import TopologicalSorter
 from inspect import isclass, iscoroutinefunction, isfunction, ismethod
 from types import FunctionType
-from typing import overload
+from typing import Literal, overload
 
 from apixis.core.event.base.event import EventHandlerFunc, EventHandlerErrorFunc
 from apixis.core.event.base.handler import ApixEventHandler
@@ -48,7 +48,8 @@ def subscribe(
     between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
-    idempotent: bool | None = None,
+    idempotent: Literal["depends_on", "self", "all"] | None = None,
+    depends_on: _HandlerReference | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -112,8 +113,6 @@ def subscribe(
             Missing automatic method registrations raise
             EventHandlerNotRegisteredError. Unbound functions and bound class
             methods cannot identify an automatic instance registration.
-            With idempotent=True, a non-None left boundary also requires that
-            name in event.seen before execution. The right boundary only orders.
 
             Supported forms:
 
@@ -215,12 +214,18 @@ def subscribe(
             Background-handler failures are logged without changing event errors.
 
         idempotent:
-            Defaults to True for a new handler; None preserves an existing
-            ApixEventHandler's setting. Skip normal execution and notifications
-            when this name is already in event.seen, or a non-None left boundary
-            in between_handlers is absent from seen. False disables both checks.
-            Seen records core entry even on failure, so retries require False.
-            Framework cancellation notifications remain independent.
+            "depends_on" checks only the configured predecessor in event.seen;
+            "self" checks only this handler's own record; "all" checks both
+            (default for new handlers). None preserves an existing instance's
+            mode. A missing selected predecessor or an already seen selected
+            self skips normal execution and notifications. Seen records core
+            entry even on failure. Cancellation cleanup remains independent.
+
+        depends_on:
+            Required predecessor name or active automatically registered bound
+            method. In "depends_on" or "all" mode, skip if absent from event.seen.
+            This does not change dispatch order or require string names to be
+            registered. None clears an existing dependency.
 
         time_out:
             Maximum execution time in seconds for each invoked core or
@@ -326,7 +331,9 @@ def subscribe(
         entry = _prepare_handler(
             func, event_names, name=name, priority=priority,
             between_handlers=boundaries, filter_event=filter_event,
-            stop_when_error=stop_when_error, idempotent=idempotent, time_out=time_out,
+            stop_when_error=stop_when_error, idempotent=idempotent,
+            depends_on=None if depends_on is None else _resolve_handler_name(depends_on),
+            time_out=time_out,
             background=background, group=group, on_accepted=on_accepted,
             on_has_error=on_has_error, on_error=on_error, on_cancelled=on_cancelled,
         )
@@ -468,6 +475,7 @@ def get_handler_meta(
         'between_handlers': handler._between_handlers,
         'stop_when_error': handler._stop_when_error,
         'idempotent': handler._idempotent,
+        'depends_on': handler._depends_on,
         'time_out': handler._time_out,
         'background': handler._background,
     }
@@ -504,7 +512,8 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
     between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
-    idempotent: bool | None = None,
+    idempotent: Literal["depends_on", "self", "all"] | None = None,
+    depends_on: _HandlerReference | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -534,9 +543,12 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
         filter_event: Excluded event patterns, captured as an independent tuple.
         stop_when_error: Skip the core function after upstream errors (default
             True); applicable notifications still run.
-        idempotent: Defaults to True. Skip if this handler is already in seen,
-            or its explicit left boundary is absent. False disables both checks.
-            Cancellation cleanup remains independent of these checks.
+        idempotent: "depends_on" checks only the predecessor, "self" only this
+            handler's own seen record, "all" both (default). Cancellation
+            cleanup remains independent. None uses the default for a new handler.
+        depends_on: Required predecessor name, own declared function or active
+            automatically registered bound method. Checked only in seen when
+            idempotent is "depends_on" or "all"; does not change ordering. None means no dependency.
         time_out: Per-callback seconds; None or non-positive means unlimited.
         background: Schedule without waiting for completion (default False).
         group: Exact removal group; defaults to "global".
@@ -571,6 +583,7 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
         "filter_event": tuple(filter_event) if filter_event is not None else (),
         "stop_when_error": stop_when_error,
         "idempotent": idempotent,
+        "depends_on": depends_on,
         "time_out": time_out,
         "background": background,
         "group": group,
@@ -885,12 +898,18 @@ def _prepare_declared_handlers(
     for function, method in methods.items():
         options = method.declaration.options.copy()
         dependencies[function] = set()
-        boundaries = options["between_handlers"]
-        if boundaries is not None:
-            if not isinstance(boundaries, tuple) or len(boundaries) != 2:
-                raise ValueError("between_handlers must be a tuple containing exactly two boundaries.")
+        for option in ("between_handlers", "depends_on"):
+            value = options[option]
+            if value is None:
+                continue
+            if option == "between_handlers":
+                if not isinstance(value, tuple) or len(value) != 2:
+                    raise ValueError("between_handlers must be a tuple containing exactly two boundaries.")
+                references = value
+            else:
+                references = (value,)
             resolved = []
-            for reference in boundaries:
+            for reference in references:
                 referenced_function = reference.__func__ if ismethod(reference) else reference
                 if isfunction(reference) or (ismethod(reference) and reference.__self__ is instance):
                     if referenced_function not in names:
@@ -898,13 +917,13 @@ def _prepare_declared_handlers(
                             "Referenced method has no effective handles declaration on this object."
                         )
                     resolved.append(names[referenced_function])
-                    if referenced_function in methods:
+                    if option == "between_handlers" and referenced_function in methods:
                         dependencies[function].add(referenced_function)
                 elif ismethod(reference):
                     resolved.append(_resolve_handler_name(reference))
                 else:
                     resolved.append(reference)
-            options["between_handlers"] = tuple(resolved)
+            options[option] = tuple(resolved) if option == "between_handlers" else resolved[0]
         for option in ("on_accepted", "on_has_error", "on_error", "on_cancelled"):
             callback = options[option]
             if isfunction(callback) and callback in definition.function_names:
@@ -945,7 +964,8 @@ def _prepare_handler(
     between_handlers: tuple[str | None, str | None] | None = None,
     filter_event: list[str] | tuple[str, ...] | None = None,
     stop_when_error: bool | None = None,
-    idempotent: bool | None = None,
+    idempotent: Literal["depends_on", "self", "all"] | None = None,
+    depends_on: str | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -973,11 +993,16 @@ def _prepare_handler(
     entry._filter_event = tuple(filter_event) if filter_event is not None else ()
     entry._priority = 1 if priority is None and between_handlers is None else priority
     entry._between_handlers = between_handlers
+    entry._depends_on = (
+        None if depends_on is None else validate_non_empty_string(depends_on, "Handler depends_on")
+    )
     if group is not None:
         entry._group = group
     if stop_when_error is not None:
         entry._stop_when_error = stop_when_error
     if idempotent is not None:
+        if idempotent not in ("depends_on", "self", "all"):
+            raise ValueError("idempotent must be 'depends_on', 'self' or 'all'.")
         entry._idempotent = idempotent
     if time_out is not None:
         entry._time_out = time_out

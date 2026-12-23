@@ -15,7 +15,8 @@ subscribe(
     between_handlers: tuple[str | None, str | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
-    idempotent: bool | None = None,
+    idempotent: Literal["depends_on", "self", "all"] | None = None,
+    depends_on: str | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -93,14 +94,19 @@ async def enrich(event):
 
 ## 幂等与前置依赖
 
-`idempotent` 的有效默认值为 `True`，适用于 `subscribe()`、`handles()` 和 `ApixEventHandler`。每次准备执行时检查当前事件的 `seen`：
+`idempotent` 使用三种 Literal 模式，适用于 `subscribe()`、`handles()`、`register()` 和 `ApixEventHandler`：
 
-- 包含当前 handler 的注册名称：跳过该 handler。
-- `between_handlers` 的左边界非空，但该名称不在 `seen` 中：跳过该 handler。
+| 模式 | 检查 `depends_on` | 检查自身记录 |
+| --- | --- | --- |
+| `"depends_on"` | 是；配置的前置名称不在 `seen` 时跳过 | 否，允许重复执行 |
+| `"self"` | 否 | 是；自身名称已在 `seen` 时跳过 |
+| `"all"`（默认） | 是 | 是 |
 
-跳过时不调用 core、`on_has_error` 或 `on_accepted`，也不追加 `seen`。`on_cancelled` 仍由事件循环独立通知。右边界和数值优先级只控制排序，不构成前置执行条件。前置 handler 即使已注册，也可能因订阅名称不匹配或过滤规则而未进入本次事件的 `seen`，此时依赖它的 handler 会跳过。后台前置 handler 是否已进入 core，以检查时的 `seen` 为准，排序不保证其已经开始或完成。
+未配置 `depends_on` 时，前置检查没有限制。参数不再接受布尔值；无效模式抛出 `ValueError`，注册失败保留已有配置。
 
-`seen` 在进入 core 前记录名称，所以幂等表示同一事件、同一注册名称的 core 最多进入一次，不代表执行成功。失败后重试、每轮 IMPORTANT 重发时重新执行等场景，应显式设置 `idempotent=False`；此时重复执行检查和前置依赖检查都关闭。
+跳过时不调用 core、`on_has_error` 或 `on_accepted`，也不追加 `seen`。`on_cancelled` 仍由事件循环独立通知。`between_handlers` 的左右边界及数值优先级只控制排序，不构成前置执行条件。`depends_on` 默认 None，指定单个前置 handler 的名称或已自动注册的绑定方法；它只检查 `seen`，不调整顺序，也不要求字符串名称已注册。可用 `priority` 或 `between_handlers` 单独安排顺序。前置 handler 即使已注册，也可能因订阅名称不匹配或过滤规则而未进入本次事件的 `seen`，在 `"depends_on"` 和 `"all"` 模式下，依赖它的 handler 会跳过。后台前置 handler 是否已进入 core，以检查时的 `seen` 为准，排序不保证其已经开始或完成。
+
+`seen` 在进入 core 前记录名称，所以 `"self"` 和 `"all"` 模式保证同一事件、同一注册名称的 core 最多进入一次，不代表执行成功。失败后重试、每轮 IMPORTANT 重发时重新执行等场景，应显式设置 `idempotent="depends_on"`；此时只检查前置依赖，允许自身重复执行。
 
 例如，在已创建 core 的上下文中注册以下两个处理器：
 
@@ -113,7 +119,8 @@ async def prepare(event):
     event.context["attempts"] = 0
 
 
-@subscribe("job.process", between_handlers=("prepare", None), idempotent=False)
+@subscribe("job.process", between_handlers=("prepare", None),
+           depends_on="prepare", idempotent="depends_on")
 async def retry(event):
     event.context["attempts"] += 1
     if event.context["attempts"] == 2:
@@ -122,7 +129,7 @@ async def retry(event):
 
 用 IMPORTANT 发布 `job.process` 并传入字典载荷后，`prepare` 只执行一次，`retry` 在两轮中各执行一次，第二轮接受事件。完整发布与清理步骤见[等待 IMPORTANT 事件完成](./README.md#等待-important-事件完成)。普通事件的新实例有独立的 `seen`，同一个 handler 仍会处理不同事件。
 
-订阅装饰器的 `idempotent=None` 会为新处理器采用默认值 True；传入已有 `ApixEventHandler` 时保留实例设置。可通过 `handler.register(..., idempotent=False)` 或 `subscribe(..., idempotent=False)(handler)` 更改设置，并通过 `get_handler_meta(...)["idempotent"]` 查看。对象方法通过 `@handles(..., idempotent=False)` 声明相同选项。
+订阅装饰器的 `idempotent=None` 会为新处理器采用默认值 `"all"`；传入已有 `ApixEventHandler` 时保留实例设置。可通过 `handler.register(..., idempotent="depends_on")` 或 `subscribe(..., idempotent="depends_on")(handler)` 更改设置，并通过 `get_handler_meta(...)["idempotent"]` 查看。对象方法通过 `@handles(..., idempotent="depends_on", depends_on=prepare)` 声明相同选项，`depends_on` 可引用本对象声明的方法函数。`get_handler_meta(...)["depends_on"]` 返回解析后的完整名称；重新注册时 `depends_on=None` 清除原依赖。构造器和实例 `register()` 同样接受字符串 `depends_on`。
 
 ## 通知回调
 

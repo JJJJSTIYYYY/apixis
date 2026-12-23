@@ -18,7 +18,7 @@ async def test_retry_moves_the_original_event_behind_already_published_events(
     order, attempts = [], []
     payload = {"attempts": 0}
 
-    @subscribe("important.retry", idempotent=False)
+    @subscribe("important.retry", idempotent="depends_on")
     async def retry(event):
         attempts.append(event)
         payload["attempts"] += 1
@@ -83,7 +83,7 @@ async def test_processed_defers_predicate_and_result_until_the_accepted_chain_fi
     predicates = []
     attempts = 0
 
-    @subscribe("important.wait", priority=10, idempotent=False)
+    @subscribe("important.wait", priority=10, idempotent="depends_on")
     async def accept_second_attempt(event):
         nonlocal attempts
         attempts += 1
@@ -96,7 +96,7 @@ async def test_processed_defers_predicate_and_result_until_the_accepted_chain_fi
         await release.wait()
         event.context["finished"] = True
 
-    @subscribe("important.wait", on_accepted=after_accept, idempotent=False)
+    @subscribe("important.wait", on_accepted=after_accept, idempotent="depends_on")
     async def tail(event):
         pass
 
@@ -126,7 +126,7 @@ async def test_processed_defers_predicate_and_result_until_the_accepted_chain_fi
 async def test_post_and_wait_keeps_error_history_when_a_later_attempt_accepts():
     events = []
 
-    @subscribe("important.error", stop_when_error=False, idempotent=False)
+    @subscribe("important.error", stop_when_error=False, idempotent="depends_on")
     async def retry_failure(event):
         events.append(event)
         if len(events) == 1:
@@ -159,7 +159,7 @@ async def test_retries_restore_updated_context_without_leaking_between_publisher
         request.set("child")
         revision.set(-1)
 
-    @subscribe("important.context", idempotent=False)
+    @subscribe("important.context", idempotent="depends_on")
     async def retry(event):
         owner = event.context["owner"]
         attempt = len(event.context["observed"])
@@ -252,7 +252,7 @@ async def test_eager_synchronous_rejections_allow_other_tasks_to_make_progress(
     entered, ready_to_accept = asyncio.Event(), asyncio.Event()
     attempts = []
 
-    @subscribe("important.eager", idempotent=False)
+    @subscribe("important.eager", idempotent="depends_on")
     async def reject_until_ready(event):
         attempts.append(event)
         entered.set()
@@ -287,7 +287,7 @@ async def test_timed_out_post_and_wait_keeps_the_admitted_event_retrying(
     entered, release = asyncio.Event(), asyncio.Event()
     attempts = []
 
-    @subscribe("important.timeout", idempotent=False)
+    @subscribe("important.timeout", idempotent="depends_on")
     async def accept_later(event):
         attempts.append(event)
         if len(attempts) == 1:
@@ -323,7 +323,7 @@ async def test_overlapping_patterns_observe_at_the_selected_point(
     attempts = 0
     observations = []
 
-    @subscribe("important.overlap", idempotent=False)
+    @subscribe("important.overlap", idempotent="depends_on")
     async def accept_second(event):
         nonlocal attempts
         attempts += 1
@@ -414,7 +414,7 @@ async def test_retry_releases_capacity_while_waiting_for_a_full_queue(
 
     monkeypatch.setattr(pipe, "get", observe_dequeue)
 
-    @subscribe("important.full", idempotent=False)
+    @subscribe("important.full", idempotent="depends_on")
     async def retry(event):
         nonlocal attempts
         attempts += 1

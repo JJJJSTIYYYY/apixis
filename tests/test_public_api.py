@@ -53,7 +53,7 @@ def test_graph_management_internals_are_absent_from_application_facades(module_n
 @pytest.mark.parametrize("name", [
     "id", "name", "group", "subscribe", "filter_event", "priority", "between_handlers",
     "core_func", "on_accepted", "on_has_error", "on_error", "on_cancelled",
-    "stop_when_error", "idempotent", "time_out", "background",
+    "stop_when_error", "idempotent", "depends_on", "time_out", "background",
 ])
 def test_handler_fields_have_no_public_writable_alias(name):
     async def receive(event):

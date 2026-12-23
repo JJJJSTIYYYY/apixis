@@ -25,9 +25,9 @@ class ApixEventHandler:
     Change them through :func:`subscribe` or :meth:`register`; inspect independent
     metadata snapshots through :func:`get_handler_meta`.
     ``group`` defaults to ``"global"`` and identifies indexed batch removals.
-    ``idempotent`` defaults to True: skip normal execution when this handler's
-    name is already in event.seen or its explicit left ordering boundary is
-    absent. False allows repeated attempts and bypasses both seen checks.
+    ``idempotent`` selects seen checks: "depends_on" checks only the configured
+    predecessor, "self" checks only this handler's own name, and "all" (default)
+    checks both. A missing predecessor or an already seen self skips execution.
     Cancellation cleanup remains independent. Core entry, including failure,
     adds the registered name to seen before awaiting user code.
     """
@@ -36,7 +36,7 @@ class ApixEventHandler:
         "_id", "_name", "_group", "_subscribe", "_filter_event", "_core_func",
         "_on_accepted", "_on_has_error", "_on_error", "_on_cancelled",
         "_stop_when_error", "_idempotent", "_timeout", "_background", "_priority",
-        "_between_handlers", "_register_order",
+        "_between_handlers", "_depends_on", "_register_order",
     )
     __slots__ = (*_CONFIG_FIELDS, "_in_flight", "_drained", "_on_drained")
 
@@ -51,7 +51,8 @@ class ApixEventHandler:
     _on_error: EventHandlerErrorFunc | None
     _on_cancelled: EventHandlerFunc | None
     _stop_when_error: bool
-    _idempotent: bool
+    _idempotent: Literal["depends_on", "self", "all"]
+    _depends_on: str | None
     _timeout: float | None
     _background: bool
     _priority: float | None
@@ -67,7 +68,8 @@ class ApixEventHandler:
         on_cancelled: EventHandlerFunc | None = None,
         *,
         stop_when_error: bool = True,
-        idempotent: bool = True,
+        idempotent: Literal["depends_on", "self", "all"] = "all",
+        depends_on: str | None = None,
         time_out: float | None = None,
         background: bool = False,
         name: str | None = None,
@@ -84,7 +86,12 @@ class ApixEventHandler:
         self._on_error: EventHandlerErrorFunc | None = on_error
         self._on_cancelled: EventHandlerFunc | None = on_cancelled
         self._stop_when_error = stop_when_error
+        if idempotent not in ("depends_on", "self", "all"):
+            raise ValueError("idempotent must be 'depends_on', 'self' or 'all'.")
         self._idempotent = idempotent
+        self._depends_on = (
+            None if depends_on is None else validate_non_empty_string(depends_on, "Handler depends_on")
+        )
         self._time_out = time_out
         self._background = background
         self._name = name or getattr(core_func, "__name__", type(core_func).__name__)
@@ -148,20 +155,22 @@ class ApixEventHandler:
         Background exceptions still invoke on_error but never enter error_stack;
         background cancellation propagates without on_error or an error record.
 
-        With idempotent=True (default), skip this entire execution if its name
-        is already in seen, or its explicit left boundary in between_handlers
-        is absent from seen. Right boundaries and numeric priorities only order
-        handlers. A seen entry records core entry, including failed attempts;
-        set idempotent=False to allow retries and bypass dependency checks.
+        idempotent="all" (default) checks both this handler's own name and
+        depends_on in seen; "self" checks only the former, "depends_on" only
+        the latter. Skip execution when a selected predecessor is absent or
+        the selected self is already seen. An unset depends_on has no constraint.
+        between_handlers and numeric priorities only order handlers.
+        A seen entry records core entry, including failed attempts;
+        Use idempotent="depends_on" to allow retries while retaining dependencies.
         Framework cancellation notifications are delivered independently.
         """
-        if self._idempotent:
-            if self._name in event.seen:
-                return
-            if self._between_handlers is not None:
-                predecessor = self._between_handlers[0]
-                if predecessor is not None and predecessor not in event.seen:
-                    return
+        if self._idempotent in ("self", "all") and self._name in event.seen:
+            return
+        if (
+            self._idempotent in ("depends_on", "all")
+            and self._depends_on is not None and self._depends_on not in event.seen
+        ):
+            return
         if event.has_error and self._on_has_error is not None:
             await self._execute_func(self._on_has_error, "on_has_error", event)
         if event.accepted:
@@ -318,7 +327,8 @@ class ApixEventHandler:
         between_handlers: tuple[str | None, str | None] | None = None,
         filter_event: list[str] | None = None,
         group: str | None = None,
-        idempotent: bool | None = None,
+        idempotent: Literal["depends_on", "self", "all"] | None = None,
+        depends_on: str | None = None,
     ) -> Self:
         """Register this instance in the shared runtime with the same options as subscribe().
 
@@ -337,8 +347,11 @@ class ApixEventHandler:
         Execution options set to None preserve this instance's settings.
         Explicit values override them; non-positive time_out disables the
         timeout. Core and notification callbacks are preserved.
-        idempotent=None preserves the instance setting (default True). False
-        permits repeated execution and bypasses explicit predecessor checks.
+        idempotent=None preserves the instance setting (default "all").
+        "depends_on" checks only the predecessor, "self" only the handler's
+        own record, and "all" both. depends_on requires that name in seen
+        when the selected mode is "depends_on" or "all";
+        it does not affect ordering. None clears a previous dependency.
 
         Handler names are unique across the shared registry. With exist_ok=True,
         this instance replaces the same-name registration. With exist_ok=False,
@@ -361,6 +374,7 @@ class ApixEventHandler:
             group=group,
             stop_when_error=self._stop_when_error,
             idempotent=idempotent,
+            depends_on=depends_on,
             time_out=self._time_out,
             background=self._background,
         )(self)

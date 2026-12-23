@@ -526,7 +526,7 @@ async def test_seen_marks_core_entry_and_survives_failure(background, outcome):
 async def test_seen_preserves_entry_order_and_repeated_calls():
     """Reusing an event records each core invocation without deduplication."""
     event = make_event()
-    first = ApixEventHandler(AsyncMock(), name="first", idempotent=False)
+    first = ApixEventHandler(AsyncMock(), name="first", idempotent="depends_on")
     second = ApixEventHandler(AsyncMock(), name="second")
     await first(event)
     await second(event)
