@@ -15,6 +15,7 @@ subscribe(
     between_handlers: tuple[str | None, str | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
+    idempotent: bool | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -89,6 +90,39 @@ async def enrich(event):
 - (left, None)：插入 left 之后
 - (None, right)：插入 right 之前
 - (None, None)：抛出 ValueError
+
+## 幂等与前置依赖
+
+`idempotent` 的有效默认值为 `True`，适用于 `subscribe()`、`handles()` 和 `ApixEventHandler`。每次准备执行时检查当前事件的 `seen`：
+
+- 包含当前 handler 的注册名称：跳过该 handler。
+- `between_handlers` 的左边界非空，但该名称不在 `seen` 中：跳过该 handler。
+
+跳过时不调用 core、`on_has_error` 或 `on_accepted`，也不追加 `seen`。`on_cancelled` 仍由事件循环独立通知。右边界和数值优先级只控制排序，不构成前置执行条件。前置 handler 即使已注册，也可能因订阅名称不匹配或过滤规则而未进入本次事件的 `seen`，此时依赖它的 handler 会跳过。后台前置 handler 是否已进入 core，以检查时的 `seen` 为准，排序不保证其已经开始或完成。
+
+`seen` 在进入 core 前记录名称，所以幂等表示同一事件、同一注册名称的 core 最多进入一次，不代表执行成功。失败后重试、每轮 IMPORTANT 重发时重新执行等场景，应显式设置 `idempotent=False`；此时重复执行检查和前置依赖检查都关闭。
+
+例如，在已创建 core 的上下文中注册以下两个处理器：
+
+```python
+from apixis import subscribe
+
+
+@subscribe("job.process")
+async def prepare(event):
+    event.context["attempts"] = 0
+
+
+@subscribe("job.process", between_handlers=("prepare", None), idempotent=False)
+async def retry(event):
+    event.context["attempts"] += 1
+    if event.context["attempts"] == 2:
+        event.accept()
+```
+
+用 IMPORTANT 发布 `job.process` 并传入字典载荷后，`prepare` 只执行一次，`retry` 在两轮中各执行一次，第二轮接受事件。完整发布与清理步骤见[等待 IMPORTANT 事件完成](./README.md#等待-important-事件完成)。普通事件的新实例有独立的 `seen`，同一个 handler 仍会处理不同事件。
+
+订阅装饰器的 `idempotent=None` 会为新处理器采用默认值 True；传入已有 `ApixEventHandler` 时保留实例设置。可通过 `handler.register(..., idempotent=False)` 或 `subscribe(..., idempotent=False)(handler)` 更改设置，并通过 `get_handler_meta(...)["idempotent"]` 查看。对象方法通过 `@handles(..., idempotent=False)` 声明相同选项。
 
 ## 通知回调
 

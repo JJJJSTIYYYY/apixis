@@ -77,7 +77,7 @@ await post_event(
 
 ### 等待 IMPORTANT 事件完成
 
-`IMPORTANT` 的一轮处理包括整条前台 handler 链。该轮结束时若 `accepted=False` 且未取消，事件进入队尾，下次出队重新匹配当前已注册的处理器。每轮保留同一对象及其 `event_id`、载荷、`seen` 和错误记录；不会重建事件或自动清除错误。处理器可能执行多次，应在完成业务后显式调用 `event.accept()`。
+`IMPORTANT` 的一轮处理包括整条前台 handler 链。该轮结束时若 `accepted=False` 且未取消，事件进入队尾，下次出队重新匹配当前已注册的处理器。每轮保留同一对象及其 `event_id`、载荷、`seen` 和错误记录；不会重建事件或自动清除错误。处理器默认启用幂等，已进入过 core 的同名 handler 会跳过后续重发。需要逐轮重试的处理器显式设置 `idempotent=False`，并在完成业务后调用 `event.accept()`；详见[幂等与前置依赖](./handlers.md#幂等与前置依赖)。
 
 重派发沿用上一轮结束时的 `ContextVar` 绑定，包括该轮处理器对绑定的修改；这些修改仍不回写发布者。
 
@@ -94,7 +94,7 @@ from apixis import (
 async def main():
     create_core()
     try:
-        @subscribe("job.process")
+        @subscribe("job.process", idempotent=False)
         async def process(event):
             event.context["attempts"] += 1
             if event.context["attempts"] == 2:

@@ -48,6 +48,7 @@ def subscribe(
     between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
+    idempotent: bool | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -111,6 +112,8 @@ def subscribe(
             Missing automatic method registrations raise
             EventHandlerNotRegisteredError. Unbound functions and bound class
             methods cannot identify an automatic instance registration.
+            With idempotent=True, a non-None left boundary also requires that
+            name in event.seen before execution. The right boundary only orders.
 
             Supported forms:
 
@@ -210,6 +213,14 @@ def subscribe(
             upstream errors. Error notifications still run. If ``False``, the
             core may run after notification unless the event is accepted.
             Background-handler failures are logged without changing event errors.
+
+        idempotent:
+            Defaults to True for a new handler; None preserves an existing
+            ApixEventHandler's setting. Skip normal execution and notifications
+            when this name is already in event.seen, or a non-None left boundary
+            in between_handlers is absent from seen. False disables both checks.
+            Seen records core entry even on failure, so retries require False.
+            Framework cancellation notifications remain independent.
 
         time_out:
             Maximum execution time in seconds for each invoked core or
@@ -315,7 +326,7 @@ def subscribe(
         entry = _prepare_handler(
             func, event_names, name=name, priority=priority,
             between_handlers=boundaries, filter_event=filter_event,
-            stop_when_error=stop_when_error, time_out=time_out,
+            stop_when_error=stop_when_error, idempotent=idempotent, time_out=time_out,
             background=background, group=group, on_accepted=on_accepted,
             on_has_error=on_has_error, on_error=on_error, on_cancelled=on_cancelled,
         )
@@ -456,6 +467,7 @@ def get_handler_meta(
         'priority': handler._priority,
         'between_handlers': handler._between_handlers,
         'stop_when_error': handler._stop_when_error,
+        'idempotent': handler._idempotent,
         'time_out': handler._time_out,
         'background': handler._background,
     }
@@ -492,6 +504,7 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
     between_handlers: tuple[_HandlerReference | None, _HandlerReference | None] | None = None,
     filter_event: list[str] | None = None,
     stop_when_error: bool | None = None,
+    idempotent: bool | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -521,6 +534,9 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
         filter_event: Excluded event patterns, captured as an independent tuple.
         stop_when_error: Skip the core function after upstream errors (default
             True); applicable notifications still run.
+        idempotent: Defaults to True. Skip if this handler is already in seen,
+            or its explicit left boundary is absent. False disables both checks.
+            Cancellation cleanup remains independent of these checks.
         time_out: Per-callback seconds; None or non-positive means unlimited.
         background: Schedule without waiting for completion (default False).
         group: Exact removal group; defaults to "global".
@@ -554,6 +570,7 @@ def handles[HandlerT: Callable[..., Awaitable[None]]](
         "between_handlers": between_handlers,
         "filter_event": tuple(filter_event) if filter_event is not None else (),
         "stop_when_error": stop_when_error,
+        "idempotent": idempotent,
         "time_out": time_out,
         "background": background,
         "group": group,
@@ -928,6 +945,7 @@ def _prepare_handler(
     between_handlers: tuple[str | None, str | None] | None = None,
     filter_event: list[str] | tuple[str, ...] | None = None,
     stop_when_error: bool | None = None,
+    idempotent: bool | None = None,
     time_out: float | None = None,
     background: bool | None = None,
     group: str | None = None,
@@ -959,6 +977,8 @@ def _prepare_handler(
         entry._group = group
     if stop_when_error is not None:
         entry._stop_when_error = stop_when_error
+    if idempotent is not None:
+        entry._idempotent = idempotent
     if time_out is not None:
         entry._time_out = time_out
     if background is not None:

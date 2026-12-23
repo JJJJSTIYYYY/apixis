@@ -347,7 +347,7 @@ async def test_cancelling_one_background_task_does_not_cancel_other_handlers():
         await release.wait()
 
     background_cleanup = AsyncMock()
-    register(registry, "background", background, background=True,
+    register(registry, "background", background, background=True, idempotent=False,
              on_cancelled=background_cleanup)
     foreground_core, foreground_cleanup = AsyncMock(), AsyncMock()
     register(registry, "foreground", foreground_core, on_cancelled=foreground_cleanup)
