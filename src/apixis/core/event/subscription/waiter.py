@@ -7,7 +7,7 @@ from functools import partial
 from inspect import iscoroutinefunction
 from typing import Literal, Self, cast
 
-from apixis.core.event.base.event import ApixEvent, EventPredicate
+from apixis.core.event.base.event import ApixEvent, EventPredicate, EventType
 from apixis.core.event.base.handler import ApixEventHandler
 from apixis.core.event.base.process import suspend_process
 from apixis.core.event.factory import get_handler_registry
@@ -36,6 +36,9 @@ class EventWaiter:
     fixed at registration. An optional synchronous ``predicate`` filters events
     by their contents. Framework cancellation finishes a pending collection
     with ``None``. Completed results remain readable after cleanup.
+    Received listeners observe all event types before ordinary handlers.
+    Processed listeners collect IMPORTANT events only after their accepted
+    foreground chain; unaccepted attempts do not evaluate their predicate.
     """
 
     def __init__(
@@ -68,6 +71,7 @@ class EventWaiter:
             if iscoroutinefunction(predicate) or iscoroutinefunction(predicate.__call__):
                 raise TypeError("predicate must be synchronous.")
         self._single_event = isinstance(event_names, str)
+        self._point = point
         self._predicate = predicate
         event_names = set(patterns)
         self._events: dict[str, ApixEvent | None] = dict.fromkeys(event_names)
@@ -131,6 +135,8 @@ class EventWaiter:
         Future propagation. Subsequent reads preserve its result, exception
         or cancellation. Waiting lends the current
         handler's dispatch permit. Listener cleanup precedes permit recovery.
+        At the processed point, IMPORTANT matches wait for acceptance and
+        foreground completion without extending the registration deadline.
         """
         if self._future.done():
             events = self._future.result()
@@ -153,6 +159,8 @@ class EventWaiter:
 
     async def _resolve(self, event_name: str, event: ApixEvent) -> None:
         if self._future.done() or self._events[event_name] is not None:
+            return
+        if self._point == 'processed' and event.is_type(EventType.IMPORTANT) and not event.accepted:
             return
         if (
             self._deadline is not None
@@ -279,6 +287,9 @@ async def expect_event(
         point: ``'received'`` resolves before ordinary foreground handlers;
             ``'processed'`` resolves after them. Background handlers are not
             awaited. Both return the original mutable ``ApixEvent``.
+            For IMPORTANT, only processed listeners wait for an accepted
+            foreground chain; unaccepted attempts do not evaluate their
+            predicate. Received listeners retain their normal observation point.
         filter: Glob pattern or list of patterns to exclude.
         predicate: Optional synchronous ``EventPredicate`` evaluated on the owner
             loop after name filtering, at the selected point. False ignores the
@@ -353,6 +364,8 @@ async def wait_event(
         point: ``'received'`` resolves before ordinary foreground handlers;
             ``'processed'`` resolves after them, without awaiting background
             handlers. The returned ``ApixEvent`` is mutable, not a snapshot.
+            For IMPORTANT, only processed listeners wait for acceptance and
+            foreground completion. Received listeners observe before handlers.
         filter: Glob pattern or list of patterns to exclude.
         predicate: Optional synchronous ``EventPredicate`` evaluated on the owner
             loop after name filtering, at the selected point. False ignores the

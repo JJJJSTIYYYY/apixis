@@ -1,6 +1,7 @@
 """Bounded local event publication for the asyncio event core."""
 
 import asyncio
+from collections.abc import Collection
 from typing import Any
 
 from apixis.core.config.core_config import EVENT_PIPE_MAX_LEN
@@ -58,7 +59,7 @@ class ApixEventPipe:
     async def post_event(
         self,
         *,
-        event_type: EventType = EventType.DEFAULT,
+        event_type: EventType | Collection[EventType] = EventType.DEFAULT,
         event_name: str,
         context: Any = None,
     ) -> None:
@@ -70,7 +71,11 @@ class ApixEventPipe:
         reacquire it before continuing, including after errors or cancellation.
 
         Args:
-            event_type: Event category used by handlers; defaults to ``EventType.DEFAULT``.
+            event_type: An EventType or non-empty collection of EventType members.
+                Defaults to ``EventType.DEFAULT``. Collections are copied to an
+                immutable set. IMPORTANT events retry at the queue tail after
+                each unaccepted foreground chain; publication does not wait
+                for acceptance. Use ``event.is_type(...)`` to query categories.
             event_name: Name used by the registry to select handlers.
             context: Optional event payload or runtime context.
         """

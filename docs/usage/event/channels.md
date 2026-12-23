@@ -11,7 +11,7 @@ await post_event(event_type=EventType.INFO, event_name="demo.event", context={"v
 result = await post_and_wait(event_name="demo.event", context={"value": 2})
 ```
 
-先显式 `create_core()`。入队不要求已经启动，也不要求业务订阅存在；`start_core()` 开始消费后才会执行处理。需要等待业务结果时，应先注册相关订阅并启动消费。`post_and_wait()` 自带 processed 监听，即使没有业务订阅，也能在事件被消费后返回本次事件。
+先显式 `create_core()`。入队不要求已经启动，也不要求业务订阅存在；`start_core()` 开始消费后才会执行处理。需要等待业务结果时，应先注册相关订阅并启动消费。`post_and_wait()` 自带 processed 监听，普通事件即使没有业务订阅，也能在被消费后返回。IMPORTANT 需要被接受的那轮前台链完成才返回，详见[等待 IMPORTANT 事件完成](./README.md#等待-important-事件完成)。
 
 `post_event()` 等待事件成功入队，队列满时等待空位；返回时不保证处理结束。`post_and_wait()` 等待本次事件的前台处理结束，后台 handler 不在等待范围内。在 handler 内发布或等待事件时，这些接口会协调派发许可，避免占着许可等待其他事件。
 

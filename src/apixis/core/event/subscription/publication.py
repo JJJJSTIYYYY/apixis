@@ -1,6 +1,7 @@
 """Publication and foreground completion on the shared event loop."""
 
 import asyncio
+from collections.abc import Collection
 from glob import escape
 from typing import Any
 
@@ -13,7 +14,7 @@ from apixis.core.utils.validation import validate_number
 
 async def post_event(
     *,
-    event_type: EventType = EventType.DEFAULT,
+    event_type: EventType | Collection[EventType] = EventType.DEFAULT,
     event_name: str,
     context: Any = None,
 ) -> None:
@@ -24,7 +25,10 @@ async def post_event(
     the current managed handler's dispatch permit during publication.
 
     Args:
-        event_type: Event category used by handlers; defaults to ``EventType.DEFAULT``.
+        event_type: An EventType or non-empty collection of EventType members.
+            Defaults to ``EventType.DEFAULT``. Collections are copied to an
+            immutable set. IMPORTANT retries at the queue tail until accepted;
+            this call only waits for admission. Query with ``event.is_type(...)``.
         event_name: Name used by the registry to select handlers.
         context: Optional event payload or runtime context.
     """
@@ -37,14 +41,16 @@ async def post_event(
 
 async def post_and_wait(
     *,
-    event_type: EventType = EventType.DEFAULT,
+    event_type: EventType | Collection[EventType] = EventType.DEFAULT,
     event_name: str,
     context: Any = None,
     time_out: float | None = None,
 ) -> ApixEvent | None:
     """Publish one event and return it after its foreground handlers finish.
 
-    The event category defaults to ``EventType.DEFAULT``.
+    ``event_type`` accepts an EventType or non-empty collection of EventType
+    members and defaults to ``EventType.DEFAULT``. IMPORTANT events complete
+    only after an accepted foreground chain, including its remaining callbacks.
     Register before publishing and match the generated ``event_id`` so
     concurrent events with the same name cannot supply another call's result.
     Completion follows ``point="processed"``: background handlers and events

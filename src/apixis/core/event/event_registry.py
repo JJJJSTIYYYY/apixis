@@ -34,7 +34,7 @@ class ApixEventRegistry:
         """
         if not isinstance(event, ApixEvent):
             raise TypeError("event must be an ApixEvent instance.")
-        if event.event_type == EventType.TRANSIENT:
+        if event.is_type(EventType.TRANSIENT):
             # Transient event names are not retained in the registry.
             return
         if not event.event_name:

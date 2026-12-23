@@ -110,6 +110,14 @@ result = await graph.invoke(graph_context=context)
 
 调用方的 `ContextVar` 绑定随事件传播；子 task 对绑定的修改不会回写父 task，也不会自动传给后续节点。跨节点数据通过 state / `Command` 传递；变量值中的可变对象仍按引用共享。
 
+### 节点与 IMPORTANT 事件的先后依赖
+
+`await post_event(...)` 只等待事件入队。`IMPORTANT` 事件在前台 handler chain 结束后仍未被 `accept()` 时会重新排到队尾，因此节点先发布 IMPORTANT 事件、再返回 `Command(goto=...)`，不能保证该事件在下一个节点开始前处理完成。
+
+下一个节点依赖其处理结果时，在当前节点使用 `await post_and_wait(event_type=(EventType.WORKFLOW, EventType.IMPORTANT), ...)`，等待事件被接受且本轮前台 chain 执行结束，再返回下一跳。业务 handler 完成处理后调用 `event.accept()`。这也适用于派发容量为 1 的运行时；等待期间会让出容量。返回 `None` 表示事件或 core 被取消，节点应按业务需要停止或抛出取消；超时抛出 `TimeoutError`。具体用法见[事件发布与等待](../event/README.md)。
+
+图自身发布的节点调度和 interruption 事件使用 `WORKFLOW`。
+
 ## Stream
 
 ```python

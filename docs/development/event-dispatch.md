@@ -10,6 +10,16 @@
 
 拿到许可后，消费者按发布时捕获的 context 创建前台 Task。该 Task 顺序执行前台 handler，并为后台 handler 创建独立 Task。处理链顺序保证的是后台任务的创建位置，实际开始执行仍服从事件循环的 task factory。框架使用 `asyncio.create_task()`；默认调度与应用设置的 eager factory 可能产生不同的前后台交错。
 
+## 多类别与 IMPORTANT 重派发
+
+事件边界接受单个 `EventType` 或非空 `Collection[EventType]`。集合输入在事件构造时归一化为不可变 `frozenset`，避免调用方修改集合影响已发布事件；单枚举保留既有表示。运行时通过 `ApixEvent.is_type()` 查询类别，使单类别和多类别走相同判断。组合类别分别生效，`IMPORTANT + TRANSIENT` 同时遵循重派发与不保留匹配缓存的规则。
+
+IMPORTANT 每轮前台链完整返回后检查 `accepted`。未被接受且未取消的事件重新进入同一有界队列尾部，下一次出队重新捕获注册表中的当前处理链。它保留事件对象、ID、载荷和执行记录，并捕获本轮结束时的 ContextVar 绑定供下一轮使用，避免重试切换到消费者上下文；不复制载荷，也不复用旧 handler 快照。前台错误不会自动终止重派发，错误栈和 handler 的 `stop_when_error` 语义保持不变。后台 Task 不属于本轮完成条件。
+
+重排队在等待队列空位期间必须释放当前前台许可，否则满队列与消费者的许可等待可能形成循环依赖。`_close_chain()` 结束本轮许可归属，取消尚在恢复许可的子任务，并只在仍持有许可时归还一次；派发准备失败和 Task 完成也复用这一清理。重排队前主动让出一次调度，避免 eager task factory 下同步拒绝的事件持续重入，导致其他任务无法运行。暂停保留已排队的重试；关闭封闭队列入口并取消在途派发，已取消事件不再重派发。重试没有次数上限，接受由业务处理器明确决定，等待器超时只结束订阅。
+
+重排队保证的是进入队尾，不保留原始发布顺序中的完成位置。应用需要把某件 IMPORTANT 业务的完成作为后续动作的前提时，使用 `post_and_wait()`；图节点的相关约束见[图运行时](graph-runtime.md)。
+
 ## 普通注册与匹配缓存
 
 普通 handler 通过 `register_handler()` 进入名称、分组、精确名称及通配符索引，并按优先级和相对插入顺序组织。匹配字段保存为私有元组，注册表保留旧索引信息，使受控替换可以移除旧归属再安装新项。
@@ -48,7 +58,7 @@ registry 移除仍有引用的普通处理器时，在 `_retired_handlers` 中�
 
 EventWaiter 构造本次收集的 Future、predicate 与临时 handler，再调用一次 `register_waiter()` 安装整组监听。registry 同时记录 waiter、监听名称、分组和匹配索引；安装中断时移除本次已经安装的条目。
 
-等待监听位于单独的精确/通配符缓存，分别组成 received、processed 两端，不占普通优先级桶。最终派发顺序为 received 监听、普通处理链、processed 监听。临时等待的增删不会使普通链缓存反复重建。监听只收集结果，不调用普通 handler 的业务执行记录逻辑，不修改 `event.seen`、accept 或业务错误栈。
+等待监听位于单独的精确/通配符缓存，分别组成 received、processed 两端，不占普通优先级桶。所有事件的最终派发顺序均为 received 监听、普通处理链、processed 监听。received 保持收到即观察，不区分是否 IMPORTANT。processed 监听仅在 IMPORTANT 这一轮已被接受时收集，未被接受时也不执行正常匹配的 predicate；因此接受之后的前台通知仍属于 processed 等待范围。post_and_wait 内部固定选择 processed，复用同一收集逻辑。监听捕获仍在出队时完成，重试时重新匹配当前监听。临时等待的增删不会使普通链缓存反复重建。监听只收集结果，不调用普通 handler 的业务执行记录逻辑，不修改 `event.seen`、accept 或业务错误栈。
 
 registry 通过 `WaiterLifecycle` 协议持有 waiter，只需要 `active`、`finish()` 和 `close()`，不依赖上层 subscription 模块。匹配与注销归 registry，期限、predicate 和收集结果归 waiter。
 

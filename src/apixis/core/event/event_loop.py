@@ -186,7 +186,8 @@ class ApixEventLoop:
                         # registration changes.
                         handler_chain = (
                             self._registry.get_handlers_for_event(
-                                event.event_name, cache=event.event_type != EventType.TRANSIENT,
+                                event.event_name,
+                                cache=not event.is_type(EventType.TRANSIENT),
                             )
                             if event.event_name
                             else []
@@ -246,10 +247,7 @@ class ApixEventLoop:
                     for handler in handler_chain:
                         handler._release_reference()
                     handler_chain.clear()
-                    chain.closed = True
-                    if chain.held:
-                        self._event_semaphore.release()
-                        chain.held = False
+                    self._close_chain(chain)
                     self._event_pipe.task_done()
 
                     if not isinstance(exc, Exception):
@@ -296,9 +294,6 @@ class ApixEventLoop:
             if not event.event_name:
                 return None
 
-            if not handler_chain:
-                return event
-
             for handler in handler_chain:
                 if event.cancelled and asyncio.current_task().cancelling():
                     raise asyncio.CancelledError
@@ -315,11 +310,27 @@ class ApixEventLoop:
 
             if event.cancelled and asyncio.current_task().cancelling():
                 raise asyncio.CancelledError
+            if event.is_type(EventType.IMPORTANT) and not event.accepted and not event.cancelled:
+                event._execution_context = copy_context()
+                # Foreground work is complete. Release capacity before waiting
+                # for a full queue, without reacquiring a permit for this ended
+                # attempt. The next dequeue captures a fresh handler chain.
+                if chain is not None:
+                    self._close_chain(chain)
+                # A synchronous rejection must let other tasks run even with
+                # an eager task factory; otherwise the consumer can dequeue
+                # and redispatch the same event forever without yielding.
+                await asyncio.sleep(0)
+                try:
+                    await self._event_pipe.put(event)
+                except CoreClosedError:
+                    raise asyncio.CancelledError from None
             return event
 
         except asyncio.CancelledError:
             # Notify the same captured foreground handlers in chain order.
             event.cancelled = True
+            event._execution_context = None
             for handler in handler_chain:
                 if not handler._background:
                     try:
@@ -347,14 +358,7 @@ class ApixEventLoop:
         handlers: list[ApixEventHandler],
     ) -> None:
         """Close the chain and release its permit only if it still owns one."""
-        chain.closed = True
-        if chain.resuming_task is not None:
-            # A detached child may be waiting after its dispatch has ended.
-            chain.resuming_task.cancel()
-        chain.owner = None
-        if chain.held:
-            self._event_semaphore.release()
-            chain.held = False
+        self._close_chain(chain)
         self._dispatch_tasks.pop(task)
         for handler in handlers:
             handler._release_reference()
@@ -367,6 +371,21 @@ class ApixEventLoop:
                     f"Dispatch task failed: "
                     f"{type(error).__name__}: {error}"
                 )
+
+    def _close_chain(self, chain: HandlerChainToken) -> None:
+        """End this attempt's permit ownership and pending reacquisition.
+
+        Used before retry admission, after preparation failure and at task
+        completion. The held flag prevents releasing the same permit twice.
+        """
+        chain.closed = True
+        if chain.resuming_task is not None:
+            # A detached child may be waiting after its dispatch has ended.
+            chain.resuming_task.cancel()
+        chain.owner = None
+        if chain.held:
+            self._event_semaphore.release()
+            chain.held = False
 
     async def _execute_handler(
         self,

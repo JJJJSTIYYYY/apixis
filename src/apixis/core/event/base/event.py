@@ -1,5 +1,6 @@
 """Event values and callback type contracts, independent of runtime state."""
 
+from collections.abc import Collection
 from contextvars import Context, copy_context
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,6 +12,7 @@ from uuid import uuid4
 
 class EventType(str, Enum):
     TRANSIENT = 'transient' # Dispatch without retaining diagnostic names or writing matching caches.
+    IMPORTANT = 'important' # Requeue after foreground dispatch until accepted.
     WORKFLOW = 'workflow'
     LIFECYCLE = 'lifecycle'
     INFO = 'info'
@@ -32,8 +34,16 @@ class ApixEventError:
 
 @dataclass(slots=True)
 class ApixEvent:
+    """A mutable event carrying one category or an immutable set of categories.
+
+    ``event_type`` accepts an EventType or a non-empty collection of EventType
+    members. Collections are copied to a frozenset at construction; a single
+    member passed directly retains its original representation. Use
+    :meth:`is_type` to query either representation.
+    """
+
     event_id: str
-    event_type: EventType
+    event_type: EventType | Collection[EventType]
     event_name: str
     context: Any
     timestamp: float
@@ -45,12 +55,36 @@ class ApixEvent:
         default=None, init=False, repr=False, compare=False,
     )
 
+    def __post_init__(self) -> None:
+        if isinstance(self.event_type, EventType):
+            return
+        if isinstance(self.event_type, (str, bytes)) or not isinstance(self.event_type, Collection):
+            raise TypeError("event_type must be an EventType or a collection of EventType members.")
+        if not self.event_type:
+            raise ValueError("event_type must contain at least one EventType member.")
+        if any(not isinstance(value, EventType) for value in self.event_type):
+            raise TypeError("event_type must contain only EventType members.")
+        self.event_type = frozenset(self.event_type)
+
+    def is_type(self, event_type: EventType) -> bool:
+        """Return whether this event carries the given EventType member.
+
+        This query works for both single-category and multi-category events::
+
+            if event.is_type(EventType.IMPORTANT):
+                event.accept()
+        """
+        if isinstance(self.event_type, EventType):
+            return self.event_type == event_type
+        return event_type in self.event_type
+
     def accept(self) -> None:
         '''
         Mark this event item as accepted.
 
         Once accepted, subsequent handlers skip their core functions but
         still receive applicable error and acceptance notifications.
+        IMPORTANT events stop retrying after this foreground chain completes.
         '''
         self.accepted = True
 
@@ -77,7 +111,7 @@ EventHandlerErrorFunc = Callable[[ApixEvent, Exception], Awaitable[None]]
 
 
 def create_event(
-    *, event_type: EventType, event_name: str, context: Any = None,
+    *, event_type: EventType | Collection[EventType], event_name: str, context: Any = None,
 ) -> ApixEvent:
     """Create a local event with a unique ID and the publisher's context."""
     event = ApixEvent(

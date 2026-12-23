@@ -26,10 +26,13 @@ finally:
 | --- | --- |
 | `DEFAULT` | 发布时的默认类别 |
 | `TRANSIENT` | 瞬时或一次性事件，正常派发；不记录诊断名称，也不写入处理链或 waiter 匹配缓存 |
+| `IMPORTANT` | 前台处理链结束后仍未被接受时，将同一事件重新放到队尾，直到被接受或取消 |
 | `WORKFLOW`、`LIFECYCLE` | 工作流与生命周期事件 |
 | `INFO`、`WARNING`、`ERROR` | 应用自选的信息、警告与错误类别 |
 
-类别不会自动接受事件或改变 handler 的错误处理规则。
+`event_type` 可以传一个 `EventType`，也可以传非空的 `list`、`tuple`、`set` 或其他 `Collection[EventType]`，同时指定多个类别。集合输入会去重并保存为不可变的 `frozenset`，不受调用方后续修改影响；单个枚举输入保留枚举值。空集合抛出 `ValueError`，字符串或非 `EventType` 成员抛出 `TypeError`。
+
+统一通过 `event.is_type(EventType.IMPORTANT)` 判断事件是否具有某个类别，适用于单类别和多类别事件。类别不会自动接受事件或改变 handler 的错误处理规则。组合类别各自生效，例如 `[EventType.IMPORTANT, EventType.TRANSIENT]` 会重派发未被接受的事件，同时跳过诊断名称和匹配缓存写入。
 
 按每次请求生成的唯一回复名称宜用 `TRANSIENT`；固定名称、反复使用的请求或图派发事件宜用普通类别。判断依据是事件名称是否复用，而不是事件对象是否只处理一次。`TRANSIENT` 可读取同名普通事件已有的有效匹配缓存，但不会写入或调整其 LRU 顺序；没有缓存时仍正常匹配和派发。
 
@@ -40,7 +43,7 @@ finally:
 | 字段或属性 | 含义 |
 | --- | --- |
 | `event_id` | 本次事件的唯一 ID |
-| `event_type` | 事件类别 |
+| `event_type` | 单个事件类别，或由类别集合输入归一化得到的 `frozenset`；用 `is_type()` 统一判断 |
 | `event_name` | 用于订阅匹配的名称 |
 | `context` | 应用传入的载荷，保留原始 Python 对象 |
 | `timestamp` / `datetime` | Unix 时间戳，以及转换后的本地 `datetime` |
@@ -71,6 +74,53 @@ await post_event(
 发布时捕获当前 `ContextVar` 绑定。前台链使用这份绑定，后台 handler 继承创建任务时的绑定。发布者之后的 `set/reset` 不影响已发布事件，handler 的绑定修改也不回写发布者；变量值中的可变对象仍按引用共享。
 
 队列容量、背压与满队列等待见[本地事件队列](./channels.md)。
+
+### 等待 IMPORTANT 事件完成
+
+`IMPORTANT` 的一轮处理包括整条前台 handler 链。该轮结束时若 `accepted=False` 且未取消，事件进入队尾，下次出队重新匹配当前已注册的处理器。每轮保留同一对象及其 `event_id`、载荷、`seen` 和错误记录；不会重建事件或自动清除错误。处理器可能执行多次，应在完成业务后显式调用 `event.accept()`。
+
+重派发沿用上一轮结束时的 `ContextVar` 绑定，包括该轮处理器对绑定的修改；这些修改仍不回写发布者。
+
+以下完整示例组合两个类别，在第二轮接受事件，并等待这一轮前台链完成：
+
+```python
+import asyncio
+
+from apixis import (
+    EventType, close_core, create_core, post_and_wait, start_core, subscribe,
+)
+
+
+async def main():
+    create_core()
+    try:
+        @subscribe("job.process")
+        async def process(event):
+            event.context["attempts"] += 1
+            if event.context["attempts"] == 2:
+                event.accept()
+
+        await start_core()
+        result = await post_and_wait(
+            event_type=[EventType.WORKFLOW, EventType.IMPORTANT],
+            event_name="job.process",
+            context={"attempts": 0},
+            time_out=5,
+        )
+        assert result is not None and result.accepted
+        assert result.is_type(EventType.WORKFLOW)
+        assert result.is_type(EventType.IMPORTANT)
+        assert result.context["attempts"] == 2
+    finally:
+        await close_core()
+
+
+asyncio.run(main())
+```
+
+`post_event()` 仍只等待入队。`received` 等待器对所有事件均在普通 handler 之前返回；`processed` 等待器对 IMPORTANT 等待被接受的那轮前台链完成。`post_and_wait()` 内部固定使用 `processed`，复用相同的等待逻辑。两种观察点均不等待后台 handler。未被接受的事件没有自动重试次数上限；没有业务处理器、处理器出错或等待方超时，都不会自动将它接受。错误处理仍遵循处理器的 `stop_when_error` 等配置。暂停消费保留队列，关闭 core 取消或丢弃未完成事件。
+
+重排队会使后发布的事件先于本次重试被处理。图节点需要等待该事件完成后才推进时，使用 `post_and_wait()`，顺序边界见[图执行](../graph/README.md)。
 
 ## 订阅
 
@@ -122,7 +172,7 @@ async with expect_event(
 | 参数 | 含义 |
 | --- | --- |
 | `event_name` | 非空 glob 字符串，或非空字符串 list/set。字符串返回单个事件；list/set 返回以请求模式为键的字典 |
-| `point` | 默认 `received`，在普通 handler 之前观察；`processed` 在前台 handler 之后观察。均不等待后台 handler |
+| `point` | 默认 `received`，在普通 handler 之前观察；`processed` 在前台 handler 之后观察。IMPORTANT 仅在 `processed` 等待被接受的那轮前台链结束；`received` 保持收到即返回。均不等待后台 handler |
 | `filter` | 一个 glob 字符串或字符串列表，排除匹配的事件名 |
 | `predicate` | 可选同步函数，在名称匹配和排除过滤后执行。返回假值时继续等待，抛出异常时等待失败并清理监听 |
 | `time_out` | 默认 `None`，无期限；否则从注册起算固定秒数，包含读取前的工作。非正数将期限设在当前或过去，终态规则见下文 |
@@ -131,7 +181,9 @@ async with expect_event(
 
 `EventPredicate` 是公开的类型别名，签名为 `Callable[[ApixEvent], bool]`，可用于给同步 predicate 添加类型标注。
 
-两个观察点均返回原始可变事件。`received` 的结果可能在后续 handler 中变化；`processed` 表示前台链已到达该观察点，后台工作仍可能继续。事件已接受或出现前台错误时，适用的 processed 监听仍能得到事件。
+两个观察点均返回原始可变事件。`received` 结果可能在后续 handler 或 IMPORTANT 重试中变化；`processed` 表示前台链已到达该观察点，后台工作仍可能继续。普通事件已接受或出现前台错误时，适用的 processed 监听仍能得到事件。
+
+IMPORTANT 的 `received` 监听在普通 handler 之前执行 predicate 并收集结果，不要求事件被接受。`processed` 在未被接受的轮次不收集结果，也不执行正常匹配的 predicate；它在被接受那轮的普通前台 handler 完成后执行 predicate。只调用 `event.accept()`、但链中后续通知尚未完成时，`processed` 等待器仍不会返回。固定等待期限覆盖所有轮次，不因重排队延长。
 
 ### 等待器生命周期
 
@@ -168,7 +220,7 @@ elif result.has_error:
     print(result.error_stack)
 ```
 
-`post_and_wait()` 先安装 processed 监听，再发布事件，用本次生成的 `event_id` 关联结果；同名并发请求不会串结果。它不要求额外的业务订阅：core 消费本次事件后，仍会返回这个事件。
+`post_and_wait()` 先安装 processed 监听，再发布事件，用本次生成的 `event_id` 关联结果；同名并发请求不会串结果。普通事件不要求额外的业务订阅：core 消费本次事件后，仍会返回这个事件。IMPORTANT 需要业务处理器接受后才返回，未被接受的轮次继续重排队。
 
 参数 `event_type`、`event_name`、`context` 与 `post_event()` 相同，`time_out` 默认 `None`，覆盖队列入队和前台处理。正常完成返回本次事件，已入队事件在前台处理完成前被关闭取消时返回 `None`；关闭拒绝尚未完成的入队时抛出 `CoreClosedError`。
 
