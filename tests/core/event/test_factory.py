@@ -2,6 +2,9 @@
 
 import asyncio
 import importlib
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from threading import Barrier
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,12 +13,15 @@ import pytest_asyncio
 from apixis import (
     CoreClosedError,
     CoreState,
+    EventRuntimeStatus,
+    EventWaiter,
     GraphManager,
     Logger,
     close_core,
     create_core,
     get_core,
     get_event_runtime_status,
+    post_and_wait,
     post_event,
     start_core,
     stop_core,
@@ -33,10 +39,10 @@ from apixis.core.event import factory
 
 @pytest_asyncio.fixture
 async def fresh_core(monkeypatch):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
     yield
-    if factory._core is not None:
-        await factory._core.close_core()
+    if factory._context.core is not None:
+        await factory._context.core.close_core()
 
 
 @pytest_asyncio.fixture(
@@ -100,7 +106,7 @@ def test_graph_exceptions_belong_to_graph_facade(name):
 def test_getters_require_explicit_creation(fresh_core, getter):
     with pytest.raises(RuntimeError, match="create_core"):
         getter()
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 async def test_start_requires_creation_but_stop_and_close_are_safe(fresh_core):
@@ -108,7 +114,7 @@ async def test_start_requires_creation_but_stop_and_close_are_safe(fresh_core):
         await start_core()
     await stop_core()
     await close_core()
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 def test_create_is_synchronous_idempotent_and_does_not_start(fresh_core):
@@ -767,6 +773,126 @@ async def test_close_is_terminal_and_create_replaces_only_closed_instances(fresh
     assert replacement._event_pipe is not core._event_pipe
     assert core._event_pipe.closed
     assert core._handler_registry.closed
+
+
+async def test_existing_tasks_share_thread_core_and_its_replacement(fresh_core):
+    created, observed, replaced = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    cores = []
+
+    async def observe():
+        await created.wait()
+        cores.append(get_core())
+        observed.set()
+        await replaced.wait()
+        cores.append(create_core())
+
+    # The task exists before either instance is bound to this thread.
+    task = asyncio.create_task(observe())
+    try:
+        first = create_core()
+        created.set()
+        await asyncio.wait_for(observed.wait(), 1)
+        assert cores == [first]
+        await close_core()
+        second = create_core()
+        replaced.set()
+        await asyncio.wait_for(task, 1)
+        assert cores == [first, second]
+        assert second is not first
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("task_factory", [None, asyncio.eager_task_factory], ids=["default", "eager"])
+async def test_threads_have_independent_lifecycle_registrations_and_waiters(
+    cleanup_event_runtime, task_factory,
+):
+    parent = get_core()
+    seen = []
+
+    @subscribe("thread.job", name="thread.handler", exist_ok=False)
+    async def parent_handler(event):
+        seen.append("parent")
+
+    barrier = Barrier(2, timeout=5)
+
+    def worker(label):
+        # Copying the parent's Context must not transfer its core to this thread.
+        assert get_event_runtime_status() == EventRuntimeStatus()
+        for getter in (
+            get_core, get_event_registry, get_event_pipe,
+            get_handler_registry, get_event_loop,
+        ):
+            with pytest.raises(RuntimeError, match="create_core"):
+                getter()
+
+        async def run():
+            asyncio.get_running_loop().set_task_factory(task_factory)
+            with pytest.raises(RuntimeError, match="create_core"):
+                await start_core()
+            await stop_core()
+            await close_core()
+            assert not get_event_runtime_status().initialized
+
+            core = create_core()
+            try:
+                assert create_core() is core
+                assert core is not parent
+                assert core.state is CoreState.CREATED
+                assert get_event_registry() is core._event_registry
+                assert get_event_pipe() is core._event_pipe
+                assert get_handler_registry() is core._handler_registry
+                assert get_event_loop() is core._event_loop
+
+                @subscribe("thread.job", name="thread.handler", exist_ok=False)
+                async def handler(event):
+                    event.context.append(label)
+
+                await start_core()
+                barrier.wait()
+                async with EventWaiter("thread.job", point="processed", time_out=2) as waiter:
+                    event = await post_and_wait(
+                        event_name="thread.job", context=[], time_out=2,
+                    )
+                    assert await waiter.wait() is event
+                    assert event.context == [label]
+                assert get_event_runtime_status().wait_listeners == 0
+                await stop_core()
+                assert get_event_runtime_status().state is CoreState.STOPPED
+                await start_core()
+                await close_core()
+                assert get_core() is core
+                assert get_event_runtime_status().state is CoreState.CLOSED
+                replacement = create_core()
+                assert replacement is not core
+                assert replacement.state is CoreState.CREATED
+                return core, replacement
+            finally:
+                await close_core()
+
+        return asyncio.run(run())
+
+    async with EventWaiter("thread.job", point="processed", time_out=10) as waiter:
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pairs = await asyncio.gather(*(
+                loop.run_in_executor(pool, copy_context().run, worker, label)
+                for label in ("first", "second")
+            ))
+        cores = [parent, *(core for pair in pairs for core in pair)]
+        assert len({id(core) for core in cores}) == len(cores)
+        assert len({id(core._event_registry) for core in cores}) == len(cores)
+        assert len({id(core._event_pipe) for core in cores}) == len(cores)
+        assert len({id(core._handler_registry) for core in cores}) == len(cores)
+        assert len({id(core._event_loop) for core in cores}) == len(cores)
+        assert get_core() is parent
+        assert get_event_runtime_status().state is CoreState.RUNNING
+        assert waiter.active
+        assert seen == []
+        event = await post_and_wait(event_name="thread.job", time_out=1)
+        assert await waiter.wait() is event
+        assert seen == ["parent"]
 
 
 async def test_graph_invocation_never_implicitly_starts_consumption(fresh_core):

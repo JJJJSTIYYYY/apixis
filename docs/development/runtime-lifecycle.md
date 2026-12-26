@@ -4,7 +4,11 @@
 
 event core 分为五个阶段：**create → start → running → stop → close**。工厂提供四类生命周期方法：`create_core()`、`start_core()`、`stop_core()`、`close_core()`，运行阶段由启动成功后进入。
 
-`ApixisCore` 持有 event registry、event pipe、handler registry 和 event loop，负责协调这组组件的生命周期。工厂只管理当前共享实例并转交生命周期调用；订阅、等待器和 graph 均使用这个实例。
+`ApixisCore` 持有 event registry、event pipe、handler registry 和 event loop，负责协调这组组件的生命周期。工厂通过 `threading.local` 上下文管理当前线程的实例并转交生命周期调用；该线程的订阅、等待器和 graph 均使用这个实例。
+
+线程上下文首次访问时初始化为无 core；只有显式 `create_core()` 才构造组件。每次工厂调用先读取当前线程的 core，再操作该实例。同线程的 Task 和回调共享此引用，因此已有 Task 也能观察关闭后的显式重建；`contextvars` 的复制和任务上下文传播不会带入其他线程的 core。每个 core 的异步资源仍由所属线程的一个事件循环使用，线程退出前由应用等待关闭。
+
+这个上下文只保存 core；图的 namespace 表仍由图层在进程内维护，跨线程构图应使用不同 namespace。
 
 ## 阶段与状态机
 

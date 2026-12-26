@@ -1,6 +1,6 @@
 # 创建、暂停与关闭 core
 
-事件订阅、等待器和图共用一个 core。应用显式创建和启动它，在退出时等待关闭；所有操作在同一个 asyncio 事件循环中完成。
+同一线程内的事件订阅、等待器和图共用一个 core。每个线程显式创建和启动自己的 core，在退出时等待关闭；每个 core 的异步操作在所属线程的同一个 asyncio 事件循环中完成。
 
 ## 应用入口
 
@@ -32,7 +32,7 @@ asyncio.run(main())
 
 | 接口 | 用途与返回时点 |
 | --- | --- |
-| `create_core()` | 同步创建；已有未关闭实例时返回同一实例 |
+| `create_core()` | 为当前线程同步创建；该线程已有未关闭实例时返回同一实例 |
 | `await start_core()` | 启动或恢复队列消费，启动确认后返回，不等待业务处理 |
 | `await stop_core()` | 暂停消费，消费者退出后返回，不取消或等待已经安排的业务任务 |
 | `await close_core()` | 永久关闭准入，取消并清理框架拥有的工作，清理完成后返回 |
@@ -41,7 +41,48 @@ asyncio.run(main())
 
 未创建时，`start_core()` 和 `get_core()` 抛出 `RuntimeError`，`stop_core()` 和 `close_core()` 直接返回。重复 start 不创建多个消费者；并发 start、stop 或 close 共享各自操作。
 
+这些接口和状态查询都只作用于当前线程。其他线程已创建 core，不代表当前线程已经创建；当前线程关闭或重建 core，也不会改变其他线程的 core。
+
 `get_core().state` 和状态快照使用 `CoreState`：`CREATED`、`STARTING`、`STARTED`、`RUNNING`、`STOPPING`、`STOPPED`、`CLOSING`、`CLOSED`。`STARTED` 表示消费者任务已创建，`RUNNING` 表示启动调度已确认。应用通常等待 `start_core()` 完成后再进入业务主循环。
+
+## 多线程入口
+
+每个工作线程可以运行自己的事件循环和 core。同名事件和 handler 分别注册在各线程的 core 中，发布只到达当前线程的订阅者。
+
+```python
+import asyncio
+from apixis import close_core, create_core, post_and_wait, start_core, subscribe
+
+
+def worker(label):
+    async def run():
+        create_core()
+        try:
+            @subscribe("job", name="handle", exist_ok=False)
+            async def handle(event):
+                print(label, event.context)
+
+            await start_core()
+            await post_and_wait(event_name="job", context=label)
+        finally:
+            await close_core()
+
+    asyncio.run(run())
+
+
+async def main():
+    await asyncio.gather(
+        asyncio.to_thread(worker, "first"),
+        asyncio.to_thread(worker, "second"),
+    )
+
+
+asyncio.run(main())
+```
+
+同线程中的所有 Task 共享当前 core，包括在创建或重建 core 之前创建的 Task。复制 `contextvars` 上下文或调用 `asyncio.to_thread()` 不会把调用线程的 core 传给目标线程。线程池复用线程时，该线程的 core 引用仍然保留；每次工作结束应等待关闭，下次工作显式创建即可替换已关闭实例。
+
+订阅装饰器在执行时注册到当前线程；业务模块导入会被 Python 缓存，多个线程需要分别执行注册入口。core、等待器和已编译的图应在所属线程使用。图的 namespace 登记仍在进程内唯一，多个线程构图时使用不同的 namespace。
 
 ## 暂停与恢复
 

@@ -27,7 +27,7 @@ async def cleanup_event_runtime(event_runtime_capacity, monkeypatch):
         # The preceding test has drained its core; create a fresh one here.
         loop_module = importlib.import_module("apixis.core.event.event_loop")
         monkeypatch.setattr(loop_module, "EVENT_LOOP_BACKPRESSURE", event_runtime_capacity)
-        monkeypatch.setattr(factory, "_core", None)
+        monkeypatch.setattr(factory._context, "core", None)
     core = factory.create_core()
     if event_runtime_capacity is not None:
         assert core._event_loop._event_semaphore._bounded == event_runtime_capacity
@@ -39,8 +39,8 @@ async def cleanup_event_runtime(event_runtime_capacity, monkeypatch):
         for graph in tuple(_namespace_graphs.values()):
             graph.decompose()
         await core.close_core()
-        if factory._core is not None and factory._core is not core:
-            await factory._core.close_core()
+        if factory._context.core is not None and factory._context.core is not core:
+            await factory._context.core.close_core()
         _namespace_graphs.clear()
 
 

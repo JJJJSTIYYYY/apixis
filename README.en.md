@@ -19,7 +19,7 @@ Event-driven graph orchestration for Python asyncio applications.
 
 </div>
 
-APIXIS is a Python library with minimal external dependencies and two composable runtimes: one for event communication within an application, and one for executing multi-step flowcharts. Both share one core and one `asyncio` event loop.
+APIXIS is a Python library with minimal external dependencies and two composable runtimes: one for event communication within an application, and one for executing multi-step flowcharts. Both share one core and one `asyncio` event loop within each thread.
 
 > Python 3.12+ is required. Runtime APIs are designed for `asyncio`.
 

@@ -17,7 +17,7 @@ async def core(request, monkeypatch):
     previous_factory = loop.get_task_factory()
     loop.set_task_factory(request.param)
     instance = ApixisCore._create_core()
-    monkeypatch.setattr(factory, "_core", instance)
+    monkeypatch.setattr(factory._context, "core", instance)
     try:
         yield instance
     finally:

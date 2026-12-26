@@ -48,7 +48,7 @@ async def test_failed_consumer_is_logged_and_does_not_interrupt_closure(monkeypa
     original_factory = loop.get_task_factory()
     loop.set_task_factory(None)
     with monkeypatch.context() as patch:
-        patch.setattr(factory, "_core", core)
+        patch.setattr(factory._context, "core", core)
         patch.setattr("apixis.core.event.event_loop.Logger.error", errors)
         ApixEventHandler(running, on_cancelled=cleanup).register("close.active")
         await core.start_core()

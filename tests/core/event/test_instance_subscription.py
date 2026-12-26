@@ -201,7 +201,7 @@ def test_method_restore_preserves_manual_same_name_replacement():
 
 @pytest.mark.parametrize("decorate", [subscriber(init=True)])
 def test_declarations_and_class_decoration_do_not_need_core(monkeypatch, decorate):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
 
     async def receive(self, event):
         pass
@@ -218,12 +218,12 @@ def test_declarations_and_class_decoration_do_not_need_core(monkeypatch, decorat
     assert decorate(Worker) is Worker
     with pytest.raises(RuntimeError, match="create_core"):
         Worker()
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 @pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=False)])
 async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeypatch, decorate):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
 
     @decorate
     class Worker:
@@ -235,7 +235,7 @@ async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeyp
             self.seen.append(event.context)
 
     worker = Worker()
-    assert factory._core is None
+    assert factory._context.core is None
     with pytest.raises(RuntimeError, match="create_core"):
         handle(worker)
     create_core()
@@ -259,7 +259,7 @@ async def test_manual_subscriber_can_be_initialized_before_core_creation(monkeyp
 
 @pytest.mark.parametrize("decorate", [subscriber, subscriber(), subscriber(init=False)])
 def test_manual_subscriber_preserves_initializer_and_has_no_core_dependency(monkeypatch, decorate):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
 
     class Worker:
         def __init__(self, value):
@@ -273,12 +273,12 @@ def test_manual_subscriber_preserves_initializer_and_has_no_core_dependency(monk
     decorate(Worker)
     assert Worker.__init__ is initializer
     assert Worker(42).value == 42
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 @pytest.mark.parametrize("decorate", [subscriber, subscriber()])
 def test_default_subscriber_does_not_inherit_automatic_registration(monkeypatch, decorate):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
 
     @subscriber(init=True)
     class Base:
@@ -291,7 +291,7 @@ def test_default_subscriber_does_not_inherit_automatic_registration(monkeypatch,
         pass
 
     Child()
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 @pytest.mark.parametrize("base_init", [False, True])

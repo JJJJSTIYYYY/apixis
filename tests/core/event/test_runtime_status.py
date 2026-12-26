@@ -26,7 +26,7 @@ def event_runtime_capacity(request, monkeypatch):
     capacity = getattr(request, "param", None)
     loop_module = importlib.import_module("apixis.core.event.event_loop")
     monkeypatch.setattr(loop_module, "EVENT_LOOP_BACKPRESSURE", capacity)
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
     monkeypatch.setattr(importlib.import_module("apixis.core.event.core"), "ApixEventPipe", lambda: ApixEventPipe(maxsize=1))
     return capacity
 
@@ -47,13 +47,13 @@ def test_status_exports(module_name):
 
 
 async def test_uninitialized_query_does_not_construct_or_start_core(monkeypatch):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
     assert get_event_runtime_status() == EventRuntimeStatus()
-    assert factory._core is None
+    assert factory._context.core is None
 
 
 async def test_initialized_query_does_not_schedule_startup(monkeypatch):
-    monkeypatch.setattr(factory, "_core", None)
+    monkeypatch.setattr(factory._context, "core", None)
     core = factory.create_core()
     snapshot = get_event_runtime_status()
     assert snapshot.initialized
