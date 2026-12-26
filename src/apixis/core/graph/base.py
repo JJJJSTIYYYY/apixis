@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from threading import local
 from typing import (
     Any,
     TYPE_CHECKING,
@@ -89,13 +90,15 @@ GRAPH_INTERRUPTED = "__graph_interrupted__"
 """Base name qualified by get_graph_interrupted_name for graph events and handlers."""
 
 GLOBALNS = "<global>"
-"""Explicit namespace for graph events and handlers in the global domain."""
+"""Explicit namespace for graph events and handlers in this thread's global domain."""
 
-_namespace_graphs: dict[str, NodeGraph] = {}
-"""Compiled graph indexed by its exclusive listener namespace."""
 
-namespace_set = _namespace_graphs.keys()
-"""Namespaces currently owned by compiled graphs."""
+class _GraphThreadContext(local):
+    def __init__(self) -> None:
+        self.namespace_graphs: dict[str, NodeGraph] = {}
+
+
+_thread_context = _GraphThreadContext()
 
 
 @dataclass(slots=True)

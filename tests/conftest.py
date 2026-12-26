@@ -7,14 +7,14 @@ import pytest
 import pytest_asyncio
 
 from apixis.core.event import factory
-from apixis.core.graph.base import _namespace_graphs
+from apixis.core.graph.base import _thread_context
 
 
 def _clear_registries(core) -> None:
     """Reset test-owned registrations only after their tasks have stopped."""
-    for graph in tuple(_namespace_graphs.values()):
+    for graph in tuple(_thread_context.namespace_graphs.values()):
         graph.decompose()
-    _namespace_graphs.clear()
+    _thread_context.namespace_graphs.clear()
     core._handler_registry.clear()
     core._event_registry.clear()
 
@@ -36,12 +36,12 @@ async def cleanup_event_runtime(event_runtime_capacity, monkeypatch):
     try:
         yield core
     finally:
-        for graph in tuple(_namespace_graphs.values()):
+        for graph in tuple(_thread_context.namespace_graphs.values()):
             graph.decompose()
         await core.close_core()
         if factory._context.core is not None and factory._context.core is not core:
             await factory._context.core.close_core()
-        _namespace_graphs.clear()
+        _thread_context.namespace_graphs.clear()
 
 
 

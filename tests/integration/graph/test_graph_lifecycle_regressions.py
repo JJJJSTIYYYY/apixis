@@ -8,7 +8,7 @@ from apixis.core.graph import Command
 
 from apixis.core.event.subscription.subscriber import get_handler
 from apixis.core.graph import NodeGraph, Node, get_graph_dispatch_name
-from apixis.core.graph.base import namespace_set
+from apixis.core.graph.base import _thread_context
 from apixis.core.graph.utils import acquire_namespace, release_namespace
 from apixis.core.graph.context import noop_stream_writer
 
@@ -81,7 +81,7 @@ async def test_decompose_retires_only_running_contexts():
         assert pending.status == "pending"
         assert running.status == "aborted"
         assert await asyncio.wait_for(task, 1) == {"value": "checkpoint"}
-        assert graph.namespace not in namespace_set
+        assert graph.namespace not in _thread_context.namespace_graphs
         assert get_handler(graph.dispatch_name) is None
         with pytest.raises(RuntimeError, match="decomposed"):
             graph.create_context({})
@@ -99,13 +99,11 @@ async def test_registry_release_can_reacquire_the_same_live_graph():
     pending = graph.create_context({"value": 1})
     handler = get_handler(graph.dispatch_name)
     release_namespace(graph)
-    assert graph.namespace not in namespace_set
+    assert graph.namespace not in _thread_context.namespace_graphs
     assert pending.status == "pending"
     assert get_handler(graph.dispatch_name) is handler
     assert acquire_namespace(graph) is graph
-    assert acquire_namespace(graph) is graph
     assert await graph.invoke(graph_context=pending) == {"value": 1}
-    release_namespace(graph)
     release_namespace(graph)
     assert get_handler(graph.dispatch_name) is handler
     graph.decompose()

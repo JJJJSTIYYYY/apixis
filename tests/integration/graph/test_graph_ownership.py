@@ -249,7 +249,7 @@ async def test_failed_registration_releases_namespace_without_restoring_old_grap
     error = RuntimeError("registration rejected")
 
     def reject_registration(self):
-        assert self.namespace in graph_base.namespace_set
+        assert self.namespace in graph_base._thread_context.namespace_graphs
         assert context.status == "pending"
         assert get_handler(self.dispatch_name) is None
         with pytest.raises(RuntimeError, match="decomposed"):
@@ -263,7 +263,7 @@ async def test_failed_registration_releases_namespace_without_restoring_old_grap
         with pytest.raises(RuntimeError, match="registration rejected") as caught:
             build(None, replace=True)
     assert caught.value is error
-    assert old.namespace not in graph_base.namespace_set
+    assert old.namespace not in graph_base._thread_context.namespace_graphs
     assert get_handler(old.dispatch_name) is None
     with pytest.raises(RuntimeError, match="decomposed"):
         await old.invoke(graph_context=context)

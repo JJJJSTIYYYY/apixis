@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from apixis.core.graph.base import GRAPH_DISPATCH, GRAPH_INTERRUPTED, _namespace_graphs, namespace_set
+from apixis.core.graph.base import GRAPH_DISPATCH, GRAPH_INTERRUPTED, _thread_context
 
 if TYPE_CHECKING:
     from apixis.core.graph.node_graph import NodeGraph
@@ -19,16 +19,16 @@ def validate_namespace(namespace: str) -> None:
 
 
 def get_graph_namespace(graph_id: str) -> str:
-    """Resolve a live graph ID from the existing namespace registry."""
-    for namespace, graph in _namespace_graphs.items():
+    """Resolve a live graph ID from the current thread's namespace registry."""
+    for namespace, graph in _thread_context.namespace_graphs.items():
         if graph.graph_id == graph_id:
             return namespace
     raise RuntimeError("The context's graph is no longer registered.")
 
 
 def get_namespace_owner(namespace: str) -> NodeGraph | None:
-    """Return the graph currently registered under this namespace, if any."""
-    return _namespace_graphs.get(namespace)
+    """Return this thread's graph registered under the namespace, if any."""
+    return _thread_context.namespace_graphs.get(namespace)
 
 
 def acquire_namespace(graph: NodeGraph) -> NodeGraph:
@@ -38,10 +38,11 @@ def acquire_namespace(graph: NodeGraph) -> NodeGraph:
     registry checks ownership again so cleanup cannot overwrite a replacement.
     """
     validate_namespace(graph.namespace)
-    owner = _namespace_graphs.get(graph.namespace)
+    namespace_graphs = _thread_context.namespace_graphs
+    owner = namespace_graphs.get(graph.namespace)
     if owner is not None and owner is not graph:
         raise ValueError(f"Graph namespace `{graph.namespace}` is already in use.")
-    _namespace_graphs[graph.namespace] = graph
+    namespace_graphs[graph.namespace] = graph
     return graph
 
 
@@ -52,8 +53,9 @@ def release_namespace(graph: NodeGraph) -> None:
     The graph itself owns context termination and handler unregistration.
     """
     namespace = graph.namespace
-    if _namespace_graphs.get(namespace) is graph:
-        _namespace_graphs.pop(namespace)
+    namespace_graphs = _thread_context.namespace_graphs
+    if namespace_graphs.get(namespace) is graph:
+        namespace_graphs.pop(namespace)
 
 
 def _explicit_namespace(namespace_or_graph: str | NodeGraph) -> str:
@@ -84,11 +86,12 @@ def get_graph_dispatch_name(
             every graph, including the global graph. A wildcard pattern
             cannot identify a single handler for ``between_handlers``.
         missing_ok: If ``False``, require a concrete namespace to be owned by
-            a compiled graph. The wildcard namespace ``*`` is always accepted.
+            a compiled graph in this thread. The wildcard namespace ``*`` is
+            always accepted.
     """
     namespace = _explicit_namespace(namespace_or_graph)
 
-    if not missing_ok and namespace != "*" and namespace not in namespace_set:
+    if not missing_ok and namespace != "*" and namespace not in _thread_context.namespace_graphs:
         raise KeyError(f"Namespace `{namespace}` not found in current namespace set.")
 
     return f"{GRAPH_DISPATCH}_{namespace}"
@@ -111,11 +114,12 @@ def get_graph_interrupted_name(
             every graph, including the global graph. A wildcard pattern
             cannot identify a single handler for ``between_handlers``.
         missing_ok: If ``False``, require a concrete namespace to be owned by
-            a compiled graph. The wildcard namespace ``*`` is always accepted.
+            a compiled graph in this thread. The wildcard namespace ``*`` is
+            always accepted.
     """
     namespace = _explicit_namespace(namespace_or_graph)
 
-    if not missing_ok and namespace != "*" and namespace not in namespace_set:
+    if not missing_ok and namespace != "*" and namespace not in _thread_context.namespace_graphs:
         raise KeyError(f"Namespace `{namespace}` not found in current namespace set.")
 
     return f"{GRAPH_INTERRUPTED}_{namespace}"

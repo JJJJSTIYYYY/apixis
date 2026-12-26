@@ -2,9 +2,9 @@
 
 import asyncio
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+from apixis.core.utils.context import ThreadContextVar
 from apixis.core.utils.semaphore import ApixisSemaphore
 
 
@@ -26,7 +26,7 @@ class HandlerChainToken:
     resuming_task: asyncio.Task | None = field(default=None, repr=False)
 
 
-handler_chain_token_context: ContextVar[HandlerChainToken | None] = ContextVar(
+handler_chain_token_context = ThreadContextVar[HandlerChainToken | None](
     "apixis_handler_chain_token", default=None,
 )
 
@@ -38,6 +38,8 @@ def suspend_process() -> AbstractAsyncContextManager[None]:
     is paused so that other chains can proceed. The chain is resumed
     when the block exits.
 
+    The chain binding is task-local within its owning thread. A copied context
+    in another thread does not make that thread borrow this chain's permit.
     Nested calls share the outer suspension, including child tasks created
     inside it. Independently suspended branches share one permit: the last
     branch to resume reacquires it. Background handlers have no chain token.

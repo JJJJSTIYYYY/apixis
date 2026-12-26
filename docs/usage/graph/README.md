@@ -66,12 +66,12 @@ def choose(state):
 ```
 
 - `using_namespace=None` 或 `""`：自动生成进程内唯一的 namespace，不承诺跨进程唯一；
-- `using_namespace="<global>"`：显式使用全局命名域；
+- `using_namespace="<global>"`：显式使用当前线程的全局命名域；
 - `max_steps=1024`：非负整数，限制节点执行批次数；完成图不占额外步数，0 允许空图完成；
 - `max_snapshots=None`：使用 `APIXIS.GRAPH.max_snapshots`（默认 16）；传入正整数可覆盖；
 - `no_snapshot=False`：默认在每批节点执行前保存完整快照；`True` 关闭自动快照，减少大 state 的复制与历史保留开销；
-- `exist_ok=False`：namespace 已占用时抛异常；
-- `exist_ok=True`：释放旧图并由新图接管。
+- `exist_ok=False`：当前线程中 namespace 已占用时抛异常；
+- `exist_ok=True`：释放当前线程的旧图并由新图接管。不同线程可以使用相同 namespace。
 
 ### `NodeGraph(nodes, entry_point, *, max_steps=1024, max_snapshots=None, state_schema=None, using_namespace=None, no_snapshot=False, exist_ok=False)`
 
@@ -109,6 +109,8 @@ result = await graph.invoke(graph_context=context)
 `get_current_namespace()` 返回当前调用所属图的 namespace，可用于日志和事件关联；这些查询在没有图调用上下文时抛出 `RuntimeError`。`get_graph_context()` 用于读取上下文或在活跃期保存快照，节点状态更新仍应通过返回值提交。
 
 调用方的 `ContextVar` 绑定随事件传播；子 task 对绑定的修改不会回写父 task，也不会自动传给后续节点。跨节点数据通过 state / `Command` 传递；变量值中的可变对象仍按引用共享。
+
+框架的图调用绑定只在所属线程内传播。节点通过 `asyncio.to_thread()` 进入工作线程后，`get_graph_context()`、`get_current_run_id()`、`get_current_namespace()` 和 `get_stream_writer()` 不会暴露原线程的图调用；工作线程没有自己的图调用时，这些查询抛出 `RuntimeError`。工作线程自己的图调用可以正常使用它们，普通业务 `ContextVar` 的传播不受影响。已有的图 context 和框架流写入器仍只能在所属线程使用；需要从工作线程写回原图流时，在原事件循环上通过 `call_soon_threadsafe(writer, chunk)` 调度。
 
 ### 节点与 IMPORTANT 事件的先后依赖
 

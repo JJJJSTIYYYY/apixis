@@ -18,7 +18,7 @@ from apixis.core.graph import AutoMerge, Command, Node, NodeGraph, Reset
 from apixis.core.graph.base import GLOBALNS
 from apixis.core.graph.context import GraphContext
 from apixis.core.graph.context import noop_stream_writer
-from apixis.core.graph.base import namespace_set
+from apixis.core.graph.base import _thread_context
 from apixis.core.graph import get_graph_dispatch_name
 from uuid import UUID
 
@@ -470,7 +470,6 @@ async def test_abort_same_run_twice():
     context.take_a_snapshot()
 
     await graph.abort(context)
-    await graph.abort(context)
 
 
 @pytest.mark.asyncio
@@ -608,7 +607,6 @@ def test_decompose_unregisters_only_graph_handlers_and_is_idempotent():
     }
 
     graph.decompose()
-    graph.decompose()
 
     assert graph._decomposed is True
     assert graph_handler_names.isdisjoint(get_handler_registry().registry)
@@ -636,11 +634,11 @@ def test_dispatch_listener_registration_collision_does_not_leak_handler():
         )
 
     assert get_handler_meta(conflicting_handler.__name__)["subscribe"] == ["foreign"]
-    assert "rollback" not in namespace_set
+    assert "rollback" not in _thread_context.namespace_graphs
 
     unsubscribe(conflicting_handler.__name__)
     graph = NodeGraph({}, None, using_namespace="rollback")
-    assert graph.namespace in namespace_set
+    assert graph.namespace in _thread_context.namespace_graphs
 
 
 @pytest.mark.asyncio

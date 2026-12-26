@@ -89,14 +89,15 @@ class NodeGraph:
                 Fields marked with ``Annotated[..., AutoMerge()]`` are
                 combined through their current value's ``__add__`` method.
                 It does not convert input state or validate field value types.
-            using_namespace: Namespace used by the graph's event listeners.
+            using_namespace: Namespace for this thread's graph event listeners.
                 ``None`` and an empty string generate a process-local unique
-                namespace. Pass ``GLOBALNS`` to explicitly select the global
+                namespace. Other threads may reuse the same namespace.
+                Pass ``GLOBALNS`` to explicitly select this thread's global
                 namespace.
                 Glob characters (``*``, ``?``, ``[``, ``]``) are forbidden.
             no_snapshot: If ``True``, disable snapshotting for the graph.
-            exist_ok: If ``True``, force decomposition of the previous owner
-                and claim its namespace before registering the new handlers.
+            exist_ok: If ``True``, force decomposition of this thread's previous
+                owner and claim its namespace before registering new handlers.
                 A later registration failure releases the new graph's resources
                 without restoring the retired graph.
         """

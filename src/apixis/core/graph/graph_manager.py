@@ -105,14 +105,15 @@ class GraphManager:
                 ``APIXIS.GRAPH.max_snapshots`` from config.yaml (default 16).
             using_namespace: Namespace used by the compiled graph's event
                 listeners. ``None`` and an empty string generate a namespace
-                unique within the process. Pass ``GLOBALNS`` to explicitly
-                select the global namespace. Glob characters are forbidden.
+                unique within the process. Other threads may reuse the same
+                namespace. Pass ``GLOBALNS`` to explicitly select this thread's
+                global namespace. Glob characters are forbidden.
             no_snapshot: Disable automatic pre-node snapshots when ``True``.
                 Without a saved checkpoint, an aborted invoke returns the
                 committed live state and the context has no restorable history.
-            exist_ok: If ``False``, compiling into an occupied namespace
-                raises ``ValueError``. If ``True``, the existing graph is
-                retired before the new dispatch listener is registered.
+            exist_ok: If ``False``, compiling into an occupied namespace in this
+                thread raises ``ValueError``. If ``True``, this thread's existing
+                graph is retired before the new dispatch listener is registered.
                 A later registration failure does not restore the old graph.
 
         Raises:

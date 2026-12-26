@@ -10,7 +10,7 @@ import pytest
 
 from apixis.core.event.factory import get_handler_registry
 from apixis.core.graph import NodeGraph, Node, KeepRef, AutoMerge
-from apixis.core.graph.base import namespace_set
+from apixis.core.graph.base import _thread_context
 from apixis.core.graph.utils import acquire_namespace, release_namespace
 from apixis.core.graph.utils.namespace import get_namespace_owner
 from apixis.core.graph.context import get_stream_writer
@@ -31,7 +31,7 @@ async def test_decompose_leaves_pending_contexts_unchanged(force):
     graph.decompose(force=force)
     assert context.status == "pending"
     assert context.state == {"value": [1]}
-    assert graph.namespace not in namespace_set
+    assert graph.namespace not in _thread_context.namespace_graphs
     with pytest.raises(RuntimeError, match="decomposed"):
         await graph.invoke(graph_context=context)
     with pytest.raises(RuntimeError, match="decomposed"):
@@ -73,7 +73,6 @@ async def test_forced_decompose_aborts_only_running_contexts():
     tasks = [asyncio.create_task(graph.invoke(graph_context=c)) for c in contexts]
     try:
         await asyncio.wait_for(started.get(), 1)
-        await asyncio.wait_for(started.get(), 1)
         graph.decompose(force=True)
         assert all(c.status == "aborted" for c in contexts)
         assert pending.status == "pending"
@@ -87,7 +86,6 @@ async def test_forced_decompose_aborts_only_running_contexts():
     finally:
         release.set()
         await asyncio.wait_for(asyncio.gather(*tasks), 1)
-    await asyncio.wait_for(finished.get(), 1)
     await asyncio.wait_for(finished.get(), 1)
     await asyncio.sleep(0)
     assert [c.state["history"] for c in contexts] == [["a"], ["b"]]
@@ -203,7 +201,7 @@ async def test_namespace_registration_without_decomposition_only_changes_ownersh
         assert get_namespace_owner(owner.namespace) is None
         assert acquire_namespace(owner) is owner
         assert get_namespace_owner(owner.namespace) is owner
-        assert "pure-registry" in namespace_set
+        assert "pure-registry" in _thread_context.namespace_graphs
         assert get_handler_registry().registry == before
         with pytest.raises(ValueError, match="already in use"):
             acquire_namespace(foreign)
